@@ -2,7 +2,8 @@ import { Resvg } from "@resvg/resvg-wasm";
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import {
-  createDefaultConfig, OPENAI_CODEX_ID, ProviderRegistry, type ProviderSnapshot, type UsageSummarySnapshot,
+  createDefaultConfig, GOOGLE_ANTIGRAVITY_ID, OPENAI_CODEX_ID, ProviderRegistry,
+  type ProviderSnapshot, type UsageSummarySnapshot,
 } from "../src/domain/index.js";
 import { MockUsageSource } from "../src/plugin/mockSource.js";
 import { PLUGIN_UUID } from "../src/plugin/routes.js";
@@ -72,6 +73,29 @@ describe("SVG das teclas", () => {
     expect(session({ ...resetWindow, usedPercent: null })).toContain(">—</text>");
     expect(session(null)).toContain(">—</text>");
     expect(session(null)).not.toContain(">95%</text>");
+  });
+
+  it.each([
+    ["7d", 604800, "7d", false],
+    ["Gemini", undefined, "Gemini", false],
+    ["5h", undefined, "Gemini", false],
+    ["5h", 18000, "5h", true],
+  ] as const)("renderiza a cota Gemini %s de duração %s", (name, windowSeconds, detailName, inSession) => {
+    const spec = registry.require(GOOGLE_ANTIGRAVITY_ID);
+    const provider = {
+      ...summary.providers[spec.id]!,
+      primaryWindow: { name, usedPercent: 93, resetsAt: after(150), windowSeconds },
+    };
+    const data = { ...summary, providers: { ...summary.providers, [spec.id]: provider } };
+    for (const view of ["summary", "primary", "highest"] as const) {
+      const detail = buildProviderDetailSvg(provider, spec, { view, now });
+      expect(detail).toContain(`>${detailName}</text>`);
+      expect(detail).toContain(">93%</text>");
+    }
+    for (const mode of ["sessionBars", "sessionRings"] as const) {
+      const session = buildOverviewSvg(data, { registry, mode, now });
+      expect(session.includes(">93%</text>")).toBe(inSession);
+    }
   });
 
   it.each([

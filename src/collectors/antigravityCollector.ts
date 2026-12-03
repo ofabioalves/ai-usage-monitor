@@ -39,31 +39,42 @@ const requestRpc: Rpc = (url, headers, signal) => new Promise((resolve, reject) 
   request.end("{}");
 });
 
+function quotaGroup(label: string) {
+  if (/gemini/i.test(label)) return "gemini";
+  if (/claude|gpt|shared|pool/i.test(label)) return "pool";
+  return null;
+}
+
 function parseWindows(value: unknown) {
-  let primaryWindow: QuotaWindow | null = null, secondaryWindow: QuotaWindow | null = null;
-  function visit(node: unknown, inherited = "") {
-    if (Array.isArray(node)) { node.forEach((item) => visit(item, inherited)); return; }
+  const windows = new Map<string, QuotaWindow>();
+  function visit(node: unknown, inheritedGroup: ReturnType<typeof quotaGroup> = null) {
+    if (Array.isArray(node)) { node.forEach((item) => visit(item, inheritedGroup)); return; }
     const obj = record(node);
     const model = record(obj.modelOrAlias);
     const modelIds = Array.isArray(obj.modelIds) ? obj.modelIds : [];
     const ownLabel = [obj.label, obj.displayName, obj.modelId, obj.model, obj.name, obj.quotaId, model.model, ...modelIds]
       .filter((v) => typeof v === "string").join(" ");
-    const label = ownLabel || inherited;
+    const group = quotaGroup(ownLabel) ?? inheritedGroup;
     const fraction = obj.remainingFraction;
-    if (typeof fraction === "number") {
-      const primary = /gemini/i.test(label);
-      if (primary || /claude|gpt|shared|pool/i.test(label)) {
-        const window = quota(primary ? "5h" : "Pool", Math.round((1 - fraction) * 10000) / 100, obj.resetTime);
-        if (window && primary && (window.usedPercent! > (primaryWindow?.usedPercent ?? -1))) primaryWindow = window;
-        if (window && !primary && (window.usedPercent! > (secondaryWindow?.usedPercent ?? -1))) secondaryWindow = window;
+    if (typeof fraction === "number" && group) {
+      const period = obj.window === "weekly" ? "7d" : obj.window === "5h" ? "5h" : null;
+      const name = group === "pool" ? "Pool" : period ?? "Gemini";
+      const window = quota(name, Math.round((1 - fraction) * 10000) / 100, obj.resetTime);
+      if (window && window.usedPercent !== null && window.usedPercent > (windows.get(name)?.usedPercent ?? -1)) {
+        if (period) window.windowSeconds = period === "5h" ? 5 * 3600 : 7 * 86400;
+        windows.set(name, window);
       }
     }
     for (const [key, child] of Object.entries(obj)) {
-      if (child && typeof child === "object") visit(child, ownLabel || key);
+      if (!child || typeof child !== "object") continue;
+      visit(child, group ?? quotaGroup(key));
     }
   }
   visit(value);
-  return { primaryWindow: primaryWindow as QuotaWindow | null, secondaryWindow: secondaryWindow as QuotaWindow | null };
+  return {
+    primaryWindow: windows.get("5h") ?? windows.get("7d") ?? windows.get("Gemini") ?? null,
+    secondaryWindow: windows.get("Pool") ?? null,
+  };
 }
 
 export class AntigravityCollector implements ProviderCollector {

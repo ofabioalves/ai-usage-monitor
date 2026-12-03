@@ -3,6 +3,7 @@ import {
   criticalWindow,
   formatCountdown,
   formatPercent,
+  GOOGLE_ANTIGRAVITY_ID,
   resetInSeconds,
   resetTimestamp,
   type AppConfig,
@@ -146,7 +147,9 @@ export function buildOverviewSvg(summary: UsageSummarySnapshot, options: Overvie
   const session = mode === "sessionBars" || mode === "sessionRings";
   const readings = registry.listSpecs().map((spec) => {
     const snapshot = providerSnapshot(summary, spec.id);
-    const window = snapshot ? (session ? snapshot.primaryWindow ?? null : criticalWindow(snapshot)) : null;
+    const primary = snapshot?.primaryWindow;
+    const sessionWindow = spec.id === GOOGLE_ANTIGRAVITY_ID && primary?.windowSeconds !== 5 * 3600 ? null : primary;
+    const window = session ? sessionWindow ?? null : snapshot ? criticalWindow(snapshot) : null;
     return { spec, snapshot, window };
   });
   const sync = syncActive ? pill("SYNC", 140, 6, 44, theme.syncAccent, theme) : "";
@@ -222,16 +225,21 @@ export function buildProviderDetailSvg(
   options: ProviderDetailSvgOptions = {},
 ): string {
   const { view = "summary", theme = DARK_THEME, fontFamily = "sans-serif", syncActive, config, now = new Date() } = options;
+  const primary = snapshot?.primaryWindow;
+  const primaryWindow = spec.id === GOOGLE_ANTIGRAVITY_ID && primary?.name === "5h" && primary.windowSeconds == null
+    ? { ...primary, name: "Gemini" }
+    : primary;
   if (view === "highest") {
     const window = snapshot ? criticalWindow(snapshot) : null;
-    return svg(gauge(spec, snapshot ?? undefined, window, theme, config, window?.name)
+    const name = window === primary ? primaryWindow?.name : window?.name;
+    return svg(gauge(spec, snapshot ?? undefined, window, theme, config, name)
       + (syncActive ? pill("SYNC", 140, 6, 44, theme.syncAccent, theme) : ""), theme, fontFamily);
   }
   const status = snapshot?.status ?? "offline";
   const badge = statusBadge(status);
   const dimmed = status !== "ok";
   const valueColor = dimmed ? theme.staleText : theme.text;
-  const windows = [snapshot?.primaryWindow, snapshot?.secondaryWindow] as const;
+  const windows = [primaryWindow, snapshot?.secondaryWindow] as const;
   const hasWindows = windows.some(Boolean);
   const retry = snapshot?.status === "rate_limited" && snapshot.nextRefreshAt != null;
   const windowPanel = (window: QuotaWindow | null | undefined, fallback: string, y: number, focus: boolean) => {

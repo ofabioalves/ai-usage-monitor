@@ -105,13 +105,40 @@ it.each([true, false])("normaliza o RPC e tenta GetUserStatus quando necessário
   const scheduler = new PollingScheduler({ store, collectors: { [c.providerId]: c } });
   await scheduler.runDuePolls();
   expect(scheduler.getSnapshot().providers[c.providerId]).toMatchObject({ source: "local_rpc",
-    primaryWindow: { name: "5h", usedPercent: 40, resetsAt: now.toISOString() }, secondaryWindow: { name: "Pool", usedPercent: 10 } });
+    primaryWindow: { name: "Gemini", usedPercent: 40, resetsAt: now.toISOString() }, secondaryWindow: { name: "Pool", usedPercent: 10 } });
   expect(rpc.mock.calls.map(([url]) => url.pathname.split("/").pop())).toEqual(fallback
     ? ["RetrieveUserQuotaSummary", "GetUserStatus"] : ["RetrieveUserQuotaSummary"]);
   const disk = await readFile(cachePath, "utf8");
   expect(disk).not.toContain(secret);
   expect(disk).not.toContain("csrf_token");
 });
+
+it.each([true, false])("usa o período explícito do Gemini no resumo, com 5h disponível: %s", async (hasFiveHour) => {
+  await metadata("127.0.0.1");
+  const weeklyReset = new Date(+now + 3 * 86400_000).toISOString();
+  const fiveHourReset = new Date(+now + 2 * 3600_000).toISOString();
+  const weekly = { displayName: "Weekly Limit Remaining", window: "weekly", remainingFraction: 0.14, resetTime: weeklyReset };
+  const fiveHour = { displayName: "Five Hour Limit Remaining", window: "5h", remainingFraction: 1, resetTime: fiveHourReset };
+  const rpc = vi.fn(async (_url: URL) => ({
+    response: { groups: [
+      { displayName: "Gemini Models", buckets: hasFiveHour ? [weekly, fiveHour] : [weekly] },
+      { displayName: "Claude and GPT models", buckets: [
+        { ...weekly, remainingFraction: 0.64 },
+        { ...fiveHour, resetTime: undefined },
+      ] },
+    ] },
+  }));
+  const collector = new AntigravityCollector({ daemonDir: dir, rpc });
+
+  expect(await collector.collect(now)).toMatchObject({
+    primaryWindow: hasFiveHour
+      ? { name: "5h", usedPercent: 0, resetsAt: fiveHourReset, windowSeconds: 18000 }
+      : { name: "7d", usedPercent: 86, resetsAt: weeklyReset, windowSeconds: 604800 },
+    secondaryWindow: { name: "Pool", usedPercent: 36, resetsAt: weeklyReset },
+  });
+  expect(rpc.mock.calls.map(([url]) => url.pathname.split("/").pop())).toEqual(["RetrieveUserQuotaSummary"]);
+});
+
 it("trata daemon ausente, host externo e conexão recusada", async () => {
   const rpc = vi.fn(async (_url: URL) => { throw Error(secret); });
   const c = new AntigravityCollector({ daemonDir: dir, rpc });
