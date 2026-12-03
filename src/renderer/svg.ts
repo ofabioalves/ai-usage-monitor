@@ -4,6 +4,7 @@ import {
   formatCountdown,
   formatPercent,
   resetInSeconds,
+  resetTimestamp,
   type AppConfig,
   type ProviderRegistry,
   type ProviderSnapshot,
@@ -14,7 +15,9 @@ import {
 import { DARK_THEME, statusBadge, statusColor, type RenderTheme } from "./theme.js";
 
 export const OVERVIEW_PAGE_SIZE = 3;
-export type ProviderView = "summary" | "primary" | "secondary";
+export const OVERVIEW_MODES = ["bars", "rings", "highest"] as const;
+export type OverviewMode = typeof OVERVIEW_MODES[number];
+export type ProviderView = "highest" | "summary" | "primary" | "secondary";
 
 export interface SvgOptions {
   config?: AppConfig;
@@ -27,6 +30,7 @@ export interface SvgOptions {
 export interface OverviewSvgOptions extends SvgOptions {
   registry: ProviderRegistry;
   page?: number;
+  mode?: OverviewMode;
 }
 
 export interface ProviderDetailSvgOptions extends SvgOptions {
@@ -68,66 +72,118 @@ function svg(body: string, theme: RenderTheme, fontFamily: string): string {
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" font-family="${escapeXml(fontFamily)}">${rect(0, 0, size, size, 0, theme.background)}${body}</svg>`;
 }
 
-function countdown(seconds: number | null, x: number, y: number, size: number, color: string, prefix = ""): string {
+function retryCountdown(seconds: number | null, x: number, y: number, size: number, color: string): string {
   const bucket = seconds === null ? "unknown" : seconds <= 0 ? -1 : Math.floor(seconds / 60);
-  return `<g data-minute="${bucket}">${label(prefix + formatCountdown(seconds), x, y, size, color, 400, "end")}</g>`;
+  return `<g data-minute="${bucket}">${label(`Retry ${formatCountdown(seconds)}`, x, y, size, color, 700, "end")}</g>`;
+}
+
+function resetLabel(window: QuotaWindow | null | undefined, now: Date): string {
+  const timestamp = window ? resetTimestamp(window) : null;
+  if (timestamp === null || timestamp <= now.getTime()) return "—";
+
+  const reset = new Date(timestamp);
+  const twoDigits = (value: number) => String(value).padStart(2, "0");
+  const time = `${twoDigits(reset.getHours())}:${twoDigits(reset.getMinutes())}`;
+  if (reset.toDateString() === now.toDateString()) return time;
+  return `${twoDigits(reset.getDate())}/${twoDigits(reset.getMonth() + 1)} ${time}`;
 }
 
 function retrySeconds(snapshot: ProviderSnapshot, now: Date): number | null {
   return resetInSeconds({ name: "", usedPercent: null, resetsAt: snapshot.nextRefreshAt ?? null }, now);
 }
 
-function progress(
-  value: number | null | undefined, x: number, y: number, width: number,
-  accent: string, theme: RenderTheme, config: AppConfig | undefined, dimmed: boolean,
-): string {
+function progressColor(value: number | null | undefined, accent: string, theme: RenderTheme, config?: AppConfig): string {
   const severity = computeSeverity(value, config?.warningThreshold, config?.criticalThreshold);
-  const color = {
+  return {
     normal: accent, warning: theme.warning, critical: theme.critical, unknown: theme.unknown,
   }[severity];
+}
+
+function progress(
+  value: number | null | undefined, x: number, y: number, width: number,
+  accent: string, theme: RenderTheme, config: AppConfig | undefined, dimmed: boolean, height = 5,
+): string {
+  const color = progressColor(value, accent, theme, config);
   const filled = Math.round(width * Math.max(0, Math.min(100, value ?? 0)) / 10) / 10;
-  return `<g opacity="${dimmed ? 0.56 : 1}">${rect(x, y, width, 5, 2.5, theme.unknown)}${filled ? rect(x, y, filled, 5, 2.5, color) : ""}</g>`;
+  return `<g opacity="${dimmed ? 0.56 : 1}">${rect(x, y, width, height, height / 2, theme.unknown)}${filled ? rect(x, y, filled, height, height / 2, color) : ""}</g>`;
 }
 
 function providerSnapshot(summary: UsageSummarySnapshot, id: string): ProviderSnapshot | undefined {
   return Object.hasOwn(summary.providers, id) ? summary.providers[id] : undefined;
 }
 
-/** Desenha até três provedores da página solicitada, na ordem do registro. */
+function ring(x: number, y: number, radius: number, thickness: number, value: number | null | undefined,
+  color: string, theme: RenderTheme, dimmed: boolean): string {
+  const circle = `<circle cx="${x}" cy="${y}" r="${radius}" fill="none" stroke-width="${thickness}"`;
+  const percent = Math.max(0, Math.min(100, value ?? 0));
+  const circumference = 2 * Math.PI * radius;
+  const dash = percent < 100 ? ` stroke-dasharray="${circumference * percent / 100} ${circumference}"` : "";
+  return `<g opacity="${dimmed ? 0.56 : 1}">${circle} stroke="${escapeXml(theme.unknown)}"/>`
+    + (percent > 0 ? `${circle} stroke="${escapeXml(color)}"${dash} transform="rotate(-90 ${x} ${y})"/>` : "")
+    + "</g>";
+}
+
+function gauge(spec: ProviderSpec, snapshot: ProviderSnapshot | undefined, window: QuotaWindow | null,
+  theme: RenderTheme, config: AppConfig | undefined, subtitle?: string): string {
+  const status = snapshot?.status ?? "offline";
+  const dimmed = status !== "ok";
+  const value = window?.usedPercent;
+  const color = dimmed ? theme.staleText : theme.text;
+  const badge = statusBadge(status);
+  return ring(98, 99, 73, 12, value, progressColor(value, spec.accentColor, theme, config), theme, dimmed)
+    + (badge ? pill(badge, 12, 6, 37, statusColor(status, spec.accentColor, theme), theme) : "")
+    + label(truncate(spec.shortCode, 4), 98, subtitle ? 76 : 84, 27, theme.text, 700, "middle")
+    + label(formatPercent(value), 98, subtitle ? 119 : 129, 48, color, 700, "middle")
+    + (subtitle ? label(truncate(subtitle, 9), 98, 144, 17, color, 700, "middle") : "");
+}
+
+/** Desenha as cotas mais usadas como barras, anéis ou um indicador único. */
 export function buildOverviewSvg(summary: UsageSummarySnapshot, options: OverviewSvgOptions): string {
   const {
-    registry, page = 0, theme = DARK_THEME, fontFamily = "sans-serif",
-    config, syncActive = false, now = new Date(),
+    registry, mode = "bars", page = 0, theme = DARK_THEME, fontFamily = "sans-serif", config, syncActive = false,
   } = options;
-  const specs = registry.listSpecs();
-  const totalPages = Math.max(1, Math.ceil(specs.length / OVERVIEW_PAGE_SIZE));
+  const readings = registry.listSpecs().map((spec) => {
+    const snapshot = providerSnapshot(summary, spec.id);
+    const window = snapshot ? criticalWindow(snapshot) : null;
+    return { spec, snapshot, window };
+  });
+  const sync = syncActive ? pill("SYNC", 140, 6, 44, theme.syncAccent, theme) : "";
+  const empty = label("Sem dados", 98, 105, 20, theme.muted, 700, "middle");
+  if (mode === "highest") {
+    let highest: typeof readings[number] | undefined;
+    for (const reading of readings) {
+      if ((reading.window?.usedPercent ?? -1) > (highest?.window?.usedPercent ?? -1)) highest = reading;
+    }
+    const body = highest ? gauge(highest.spec, highest.snapshot, highest.window, theme, config) : empty;
+    return svg(body + sync, theme, fontFamily);
+  }
+
+  const totalPages = Math.max(1, Math.ceil(readings.length / OVERVIEW_PAGE_SIZE));
   const activePage = Number.isNaN(page) ? 0 : Math.max(0, Math.min(totalPages - 1, Math.trunc(page)));
   const first = activePage * OVERVIEW_PAGE_SIZE;
-  const rows = specs.slice(first, first + OVERVIEW_PAGE_SIZE).map((spec, index) => {
-    const y = 40 + index * 48;
-    const snapshot = providerSnapshot(summary, spec.id);
+  const rows = readings.slice(first, first + OVERVIEW_PAGE_SIZE).map(({ spec, snapshot, window }, index) => {
     const status = snapshot?.status ?? "offline";
     const badge = statusBadge(status);
-    const window = snapshot ? criticalWindow(snapshot) : null;
     const dimmed = status !== "ok";
     const valueColor = dimmed ? theme.staleText : theme.text;
-    const timing = snapshot?.status === "rate_limited" && snapshot.nextRefreshAt != null
-      ? countdown(retrySeconds(snapshot, now), 176, y + 34, 11, theme.staleText)
-      : countdown(window ? resetInSeconds(window, now) : null, 176, y + 34, 11, theme.muted);
-    return rect(12, y, 172, 43, 8, theme.panel)
-      + pill(truncate(spec.shortCode, 4), 20, y + 4, 34, spec.accentColor, theme)
-      + (badge ? pill(badge, 58, y + 4, 37, statusColor(status, spec.accentColor, theme), theme) : "")
-      + label(formatPercent(window?.usedPercent), 176, y + 19, 17, valueColor, 700, "end")
-      + progress(window?.usedPercent, 20, y + 29, 108, spec.accentColor, theme, config, dimmed)
-      + timing;
+    const value = window?.usedPercent;
+    const code = truncate(spec.shortCode, 4);
+    if (mode === "rings") {
+      const y = 53 + index * 48;
+      const color = progressColor(value, spec.accentColor, theme, config);
+      return ring(64, 101, 50 - index * 15, 10, value, color, theme, dimmed)
+        + rect(126, y - 10, 8, 8, 2, color)
+        + label(code, 138, y, 17, theme.text, 700)
+        + label(formatPercent(value), 126, y + 26, 26, valueColor, 700);
+    }
+    const y = 49 + index * 54;
+    return label(code, 16, y, badge ? 23 : 27, theme.text, 700)
+      + (badge ? pill(badge, 68, y - 20, 28, statusColor(status, spec.accentColor, theme), theme) : "")
+      + label(formatPercent(value), 180, y, badge ? 30 : 32, valueColor, 700, "end")
+      + progress(value, 16, y + 8, 164, spec.accentColor, theme, config, dimmed, 10);
   }).join("");
-  return svg(
-    label("Uso de IA", 13, 26, 19, theme.text, 700)
-      + (totalPages > 1 ? pill(`${activePage + 1}/${totalPages}`, 99, 11, 35, theme.unknown, theme) : "")
-      + (syncActive ? pill("SYNC", 140, 11, 44, theme.syncAccent, theme) : "")
-      + (rows || label("Sem dados", 98, 105, 20, theme.muted, 700, "middle")),
-    theme, fontFamily,
-  );
+  const pagination = totalPages > 1 ? pill(`${activePage + 1}/${totalPages}`, 12, 6, 35, theme.unknown, theme) : "";
+  return svg((rows || empty) + pagination + sync, theme, fontFamily);
 }
 
 function detailUnavailable(snapshot: ProviderSnapshot | undefined): string {
@@ -147,6 +203,11 @@ export function buildProviderDetailSvg(
   options: ProviderDetailSvgOptions = {},
 ): string {
   const { view = "summary", theme = DARK_THEME, fontFamily = "sans-serif", syncActive, config, now = new Date() } = options;
+  if (view === "highest") {
+    const window = snapshot ? criticalWindow(snapshot) : null;
+    return svg(gauge(spec, snapshot ?? undefined, window, theme, config, window?.name)
+      + (syncActive ? pill("SYNC", 140, 6, 44, theme.syncAccent, theme) : ""), theme, fontFamily);
+  }
   const status = snapshot?.status ?? "offline";
   const badge = statusBadge(status);
   const dimmed = status !== "ok";
@@ -155,16 +216,19 @@ export function buildProviderDetailSvg(
   const hasWindows = windows.some(Boolean);
   const retry = snapshot?.status === "rate_limited" && snapshot.nextRefreshAt != null;
   const windowPanel = (window: QuotaWindow | null | undefined, fallback: string, y: number, focus: boolean) => {
-    const height = focus ? 92 : 49;
+    const height = focus ? 104 : 57;
+    const reset = resetLabel(window, now);
     return rect(12, y, 172, height, 8, theme.panel)
-      + label(truncate(window?.name || fallback, 16), 21, y + 17, 12, valueColor, 700)
-      + label(formatPercent(window?.usedPercent), 175, y + (focus ? 61 : 21), focus ? 42 : 19, valueColor, 700, "end")
-      + countdown(window ? resetInSeconds(window, now) : null, focus ? 175 : 88, y + height - 9, 11, theme.muted)
-      + progress(window?.usedPercent, focus ? 21 : 97, y + height - 14, focus ? 106 : 78, spec.accentColor, theme, config, dimmed);
+      + label(truncate(window?.name || fallback, focus ? 12 : 9), 21, y + 21, focus ? 19 : 16, valueColor, 700)
+      + label(formatPercent(window?.usedPercent), 175, y + (focus ? 53 : 23), focus ? 42 : 28, valueColor, 700, "end")
+      + label(reset, 21, y + (focus ? 85 : 45), focus && reset.length <= 5 ? 34 : 25, valueColor, 700)
+      + progress(window?.usedPercent, 21, y + height - 8, 154, spec.accentColor, theme, config, dimmed);
   };
   const body = hasWindows
     ? view === "summary"
-      ? windowPanel(windows[0], spec.windowLabels[0], 64, false) + windowPanel(windows[1], spec.windowLabels[1], 118, false)
+      ? windows[0] && windows[1]
+        ? windowPanel(windows[0], spec.windowLabels[0], 57, false) + windowPanel(windows[1], spec.windowLabels[1], 117, false)
+        : windowPanel(windows[0] ?? windows[1], windows[0] ? spec.windowLabels[0] : spec.windowLabels[1], 57, true)
       : view === "primary"
         ? windowPanel(windows[0], spec.windowLabels[0], 68, true)
         : windowPanel(windows[1], spec.windowLabels[1], 68, true)
@@ -176,10 +240,10 @@ export function buildProviderDetailSvg(
     pill(truncate(spec.shortCode, 4), 12, 10, 36, spec.accentColor, theme)
       + (badge ? pill(badge, 52, 10, 37, statusColor(status, spec.accentColor, theme), theme) : "")
       + (syncActive ? pill("SYNC", 140, 10, 44, theme.syncAccent, theme) : "")
-      + label(truncate(spec.displayName, 24), 12, 53, 17, theme.text, 700)
+      + label(truncate(spec.displayName, 17), 12, 47, 22, theme.text, 700)
       + body
       + (snapshot?.planLabel ? label(truncate(snapshot.planLabel, retry ? 11 : 27), 13, 185, 12, theme.muted) : "")
-      + (retry ? countdown(retrySeconds(snapshot, now), 183, 185, 11, theme.staleText, "Retry ") : ""),
+      + (retry ? retryCountdown(retrySeconds(snapshot, now), 183, 190, 15, theme.staleText) : ""),
     theme, fontFamily,
   );
 }

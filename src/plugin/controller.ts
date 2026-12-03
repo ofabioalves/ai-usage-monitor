@@ -1,6 +1,6 @@
 import { performance } from "node:perf_hooks";
 import { ProviderRegistry } from "../domain/index.js";
-import { OVERVIEW_PAGE_SIZE, type KeyImageRenderer } from "../renderer/index.js";
+import { OVERVIEW_MODES, OVERVIEW_PAGE_SIZE, type KeyImageRenderer, type OverviewMode } from "../renderer/index.js";
 import type { UsageSource } from "./mockSource.js";
 import { ACTION_ROUTES, type ActionKind } from "./routes.js";
 
@@ -21,11 +21,17 @@ export interface AddMessage extends ContextMessage { uuid: string }
 export interface SetActiveMessage extends ContextMessage { active: boolean }
 export interface ClearMessage { param?: readonly ContextMessage[] | null }
 
+interface ActionView {
+  view: string;
+  page?: number;
+  mode?: OverviewMode;
+}
+
 export interface ActionState {
   readonly context: string;
   readonly actionUuid: string;
   readonly actionKind: ActionKind;
-  readonly views: readonly string[];
+  readonly views: readonly ActionView[];
   readonly providerId: string | null;
   active: boolean;
   viewIndex: number;
@@ -37,6 +43,16 @@ export interface ActionState {
 interface ActionInstance extends ActionState {
   revision: number;
   refreshes: number;
+}
+
+type UsageSnapshot = ReturnType<UsageSource["getSnapshot"]>;
+
+function isViewAvailable(view: string, providerId: string | null, snapshot: UsageSnapshot): boolean {
+  if (providerId === null) return true;
+  const provider = Object.hasOwn(snapshot.providers, providerId) ? snapshot.providers[providerId] : undefined;
+  if (view === "primary") return provider?.primaryWindow != null;
+  if (view === "secondary") return provider?.secondaryWindow != null;
+  return true;
 }
 
 export interface PluginControllerOptions {
@@ -67,9 +83,13 @@ export class PluginController {
 
     const ids = this.registry.orderedIds();
     const pages = Math.max(1, Math.ceil(ids.length / OVERVIEW_PAGE_SIZE));
-    const views = route.actionKind === "unified"
-      ? [...Array.from({ length: pages }, () => "overview"), ...ids]
-      : route.views;
+    const views: ActionView[] = route.actionKind === "unified"
+      ? [
+        ...OVERVIEW_MODES.flatMap((mode) => Array.from({ length: mode === "highest" ? 1 : pages },
+          (_, page) => ({ view: "overview", mode, page }))),
+        ...ids.map((view) => ({ view })),
+      ]
+      : route.views.map((view) => ({ view }));
     const state: ActionInstance = {
       context, actionUuid: uuid, actionKind: route.actionKind, views, providerId: route.providerId,
       active: true, viewIndex: 0, lastEtag: null, keydownAt: null, sawKeyDown: false, revision: 0, refreshes: 0,
@@ -108,7 +128,7 @@ export class PluginController {
       return;
     }
 
-    const view = state.views[state.viewIndex];
+    const { view } = state.views[state.viewIndex]!;
     const target = state.providerId ?? (view && view !== "overview" ? view : null);
     state.refreshes++;
     state.revision++;
@@ -141,20 +161,26 @@ export class PluginController {
   }
 
   private async advance(state: ActionInstance): Promise<void> {
-    state.viewIndex = (state.viewIndex + 1) % state.views.length;
+    const snapshot = this.options.source.getSnapshot();
+    do {
+      state.viewIndex = (state.viewIndex + 1) % state.views.length;
+    } while (!isViewAvailable(state.views[state.viewIndex]!.view, state.providerId, snapshot));
     state.revision++;
-    await this.pushFrame(state);
+    await this.pushFrame(state, snapshot);
   }
 
-  private async pushFrame(state: ActionInstance, snapshot?: ReturnType<UsageSource["getSnapshot"]>): Promise<void> {
+  private async pushFrame(state: ActionInstance, snapshot?: UsageSnapshot): Promise<void> {
     if (!state.active || this.instances.get(state.context) !== state) return;
-    const revision = state.revision;
-    const view = state.views[state.viewIndex];
     const summary = snapshot ?? this.options.source.getSnapshot();
+    if (!isViewAvailable(state.views[state.viewIndex]!.view, state.providerId, summary)) {
+      state.viewIndex = 0;
+      state.revision++;
+    }
+    const revision = state.revision;
     const frame = await this.options.renderer.renderForAction(summary, {
       action: state.actionUuid,
-      view,
-      page: view === "overview" ? state.viewIndex : 0,
+      page: 0,
+      ...state.views[state.viewIndex]!,
       syncActive: state.refreshes > 0,
       now: new Date(summary.generatedAt),
     });

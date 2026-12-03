@@ -50,9 +50,9 @@ describe("SVG das teclas", () => {
     const overview = (warningThreshold: number, criticalThreshold: number) => buildOverviewSvg(data, {
       registry, now, config: { ...config, warningThreshold, criticalThreshold },
     });
-    expect(overview(75, 80)).toContain(`width="81" height="5" rx="2.5" fill="${DARK_THEME.warning}"`);
-    expect(overview(50, 75)).toContain(`width="81" height="5" rx="2.5" fill="${DARK_THEME.critical}"`);
-    expect(overview(76, 90)).toContain(`width="81" height="5" rx="2.5" fill="${codex.accentColor}"`);
+    expect(overview(75, 80)).toContain(`width="123" height="10" rx="5" fill="${DARK_THEME.warning}"`);
+    expect(overview(50, 75)).toContain(`width="123" height="10" rx="5" fill="${DARK_THEME.critical}"`);
+    expect(overview(76, 90)).toContain(`width="123" height="10" rx="5" fill="${codex.accentColor}"`);
 
     const svg = buildStatusCardSvg(`&<>"'`, "A".repeat(30) + "👨‍👩‍👧‍👦", DARK_THEME.warning);
     expect(svg).toContain("&amp;&lt;&gt;&quot;&apos;");
@@ -81,15 +81,73 @@ describe("SVG das teclas", () => {
     expect(missing).toContain(">--</text>");
   });
 
-  it("mostra retry de 429 e preserva o countdown de cada janela em cache", () => {
-    const provider = { ...healthy, status: "rate_limited" as const, primaryWindow: resetWindow, nextRefreshAt: after(40) };
-    const cached = buildProviderDetailSvg(provider, codex, { now });
+  it("mostra o horário local da janela exibida e inclui a data após a meia-noite", () => {
+    const evening = new Date(2026, 11, 2, 21);
+    const data = withCodex({
+      primaryWindow: { ...resetWindow, usedPercent: 80, resetsAt: new Date(2026, 11, 2, 23, 49).toISOString() },
+      secondaryWindow: { ...resetWindow, name: "7d", usedPercent: 95, resetsAt: new Date(2026, 11, 3, 0, 30) },
+    });
+    const overview = buildOverviewSvg(data, { registry, now: evening });
+    expect(overview).toContain(">95%</text>");
+    expect(overview).not.toContain(">23:49</text>");
+    expect(overview).not.toContain(">03/12 00:30</text>");
+    const detail = buildProviderDetailSvg(data.providers[OPENAI_CODEX_ID], codex, { now: evening });
+    expect(detail).toContain(">23:49</text>");
+    expect(detail).toContain(">03/12 00:30</text>");
+    const focus = buildProviderDetailSvg(data.providers[OPENAI_CODEX_ID], codex, {
+      now: new Date(2026, 11, 3, 0), view: "secondary",
+    });
+    expect(focus).toContain('font-size="34" font-weight="700" text-anchor="start" fill="#F8FAFC">00:30</text>');
+  });
+
+  it("mostra retry de 429 e preserva a hora de reset das janelas em cache", () => {
+    const evening = new Date(2026, 11, 2, 21);
+    const provider = {
+      ...healthy, status: "rate_limited" as const, secondaryWindow: null,
+      primaryWindow: { ...resetWindow, resetsAt: new Date(2026, 11, 2, 23, 49) },
+      nextRefreshAt: new Date(2026, 11, 2, 21, 0, 40),
+    };
+    const cached = buildProviderDetailSvg(provider, codex, { now: evening });
     expect(cached).toContain(">Retry &lt;1m</text>");
-    expect(cached).toContain(">2m</text>");
-    const missing = buildProviderDetailSvg({ ...provider, primaryWindow: null, secondaryWindow: null }, codex, { now });
+    expect(cached).toContain(">23:49</text>");
+    const missingSnapshot = { ...provider, primaryWindow: null };
+    const missing = buildProviderDetailSvg(missingSnapshot, codex, { now: evening });
     expect(missing).toContain("Limite (429)");
     expect(missing).toContain(">Retry &lt;1m</text>");
-    expect(buildProviderDetailSvg({ ...provider, nextRefreshAt: null }, codex, { now })).not.toContain("Retry ");
+    expect(cached).not.toContain(">7d</text>");
+    expect(buildProviderDetailSvg({ ...provider, nextRefreshAt: null }, codex, { now: evening })).not.toContain("Retry ");
+  });
+
+  it("desenha os anéis por provedor e escolhe o maior uso de todas as páginas", () => {
+    const extended = ProviderRegistry.default();
+    extended.register({ ...codex, id: "xai_grok", shortCode: "GRK", actionSuffix: "grok" });
+    const data = { ...summary, providers: {
+      ...summary.providers, xai_grok: { ...healthy, providerId: "xai_grok", primaryWindow: { ...resetWindow, usedPercent: 100 } },
+    } };
+    const rings = buildOverviewSvg(data, { registry: extended, mode: "rings" });
+    for (const code of ["OAI", "CLD", "AGY"]) expect(rings).toContain(`>${code}</text>`);
+    expect(rings).toContain("stroke-dasharray");
+    expect(rings).not.toContain(">GRK</text>");
+    expect(buildOverviewSvg(data, { registry: extended, mode: "rings", page: 1 })).toContain(">GRK</text>");
+    const highest = buildOverviewSvg(data, { registry: extended, mode: "highest" });
+    expect(highest).toContain(">GRK</text>");
+    expect(highest).toContain(">100%</text>");
+    expect(highest).not.toContain("stroke-dasharray");
+  });
+
+  it("mostra o maior uso da LLM, preservando 0% e distinguindo ausência de leitura", () => {
+    const pool = { ...resetWindow, name: "Pool", usedPercent: 0 };
+    const provider = { ...healthy, primaryWindow: null, secondaryWindow: pool };
+    const highest = buildProviderDetailSvg(provider, codex, { now, view: "highest" });
+    expect(highest).toContain(">0%</text>");
+    expect(highest).toContain(">Pool</text>");
+    expect(highest).not.toContain("stroke-dasharray");
+    expect(buildProviderDetailSvg(undefined, codex, { now, view: "highest" })).toContain(">--</text>");
+    const current = { ...provider, primaryWindow: resetWindow };
+    expect(buildProviderDetailSvg(current, codex, { now, view: "highest" })).toContain(">75%</text>");
+    expect(buildOverviewSvg({ ...summary, providers: {} }, { registry, mode: "highest" })).toContain(">Sem dados</text>");
+    const onlyZero = { ...summary, providers: { [codex.id]: provider } };
+    expect(buildOverviewSvg(onlyZero, { registry, mode: "highest" })).toContain(">0%</text>");
   });
 
   it("preenche os placeholders quando o snapshot ou uma janela está ausente", () => {
@@ -101,7 +159,15 @@ describe("SVG das teclas", () => {
       const detail = buildProviderDetailSvg(provider, codex, { now, view });
       expect(detail).toContain(view === "primary" ? ">5h</text>" : ">7d</text>");
       expect(detail).toContain(">--</text>");
+      expect(detail).toContain(">—</text>");
     }
+  });
+
+  it.each([null, "inválido", new Date(now.getTime() - 1000)])("omite o horário de reset indisponível (%s)", (resetsAt) => {
+    const provider = { ...healthy, primaryWindow: { ...resetWindow, resetsAt } };
+    const detail = buildProviderDetailSvg(provider, codex, { now, view: "primary" });
+    expect(detail).toContain(">—</text>");
+    expect(detail).toContain(">75%</text>");
   });
 });
 
@@ -144,6 +210,10 @@ describe("PNG e cache LRU", () => {
     const overview = await renderer.renderOverview(summary, { now });
     expect(await renderer.renderForAction(summary, { action: `${PLUGIN_UUID}.unified`, view: "overview", now }))
       .toMatchObject({ etag: overview.etag, cacheHit: true });
+    const rings = await renderer.renderForAction(summary, { action: "unified", view: "overview", mode: "rings", now });
+    const highest = await renderer.renderForAction(summary, { action: "unified", view: "overview", mode: "highest", now });
+    const codexHighest = await renderer.renderForAction(summary, { action: "codex", view: "highest", now });
+    expect(new Set([overview.etag, rings.etag, highest.etag, codexHighest.etag]).size).toBe(4);
     const detail = await renderer.renderProviderDetail(summary, OPENAI_CODEX_ID, { now });
     expect(await renderer.renderForAction(summary, { action: "unified", view: OPENAI_CODEX_ID, now }))
       .toMatchObject({ etag: detail.etag, cacheHit: true });
@@ -162,7 +232,7 @@ describe("PNG e cache LRU", () => {
     expect(text.etag).not.toBe(blank.etag);
   });
 
-  it("reutiliza somente os inputs visuais e os buckets de reset e retry", async () => {
+  it("reutiliza a imagem enquanto a hora de reset e os demais campos visíveis não mudam", async () => {
     const renderer = new KeyImageRenderer({ registry });
     const detail = (data: UsageSummarySnapshot, options = {}) => renderer.renderProviderDetail(data, OPENAI_CODEX_ID, {
       now, view: "primary", ...options,
@@ -173,7 +243,8 @@ describe("PNG e cache LRU", () => {
     expect(same.cacheHit).toBe(true);
     expect(same.pngBytes).toBe(first.pngBytes);
     expect(same.etag).toBe(first.etag);
-    expect(await detail(data, { now: after(60) })).toMatchObject({ cacheHit: false });
+    expect(await detail(data, { now: after(60) })).toMatchObject({ cacheHit: true });
+    expect(await detail(data, { now: after(150) })).toMatchObject({ cacheHit: false });
     expect(await detail(data, { syncActive: true })).toMatchObject({ cacheHit: false });
     expect(await detail(data, { view: "summary" })).toMatchObject({ cacheHit: false });
     expect(await detail(withCodex({ primaryWindow: { ...resetWindow, usedPercent: 76 } }))).toMatchObject({ cacheHit: false });

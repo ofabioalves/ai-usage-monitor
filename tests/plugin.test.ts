@@ -69,8 +69,8 @@ function createController(imageCmd?: ImageCommand, registry = ProviderRegistry.d
     triggerRefresh: vi.fn((provider?: string | null) => mock.triggerRefresh(provider)),
   };
   const renderForAction = vi.fn<KeyImageRenderer["renderForAction"]>(async (snapshot, options) => {
-    const { action, view, page, syncActive } = options;
-    const etag = JSON.stringify([action, view, page, syncActive, Object.values(snapshot.providers).map((p) => p.primaryWindow?.usedPercent)]);
+    const { action, view, page, mode, syncActive } = options;
+    const etag = JSON.stringify([action, view, page, mode, syncActive, Object.values(snapshot.providers).map((p) => p.primaryWindow?.usedPercent)]);
     return { pngBytes: new Uint8Array(), dataUri: `data:image/png;base64,${etag}`, etag, width: 196, height: 196, cacheHit: false };
   });
   const transport = {
@@ -99,7 +99,7 @@ describe("PluginController", () => {
     await press("a", 40);
     expect(transport.setImage.mock.calls.map(([context]) => context)).toEqual(["a", "b", "a", "a", "b", "a"]);
     expect(renderForAction.mock.calls.map(([, options]) => options.view)).toEqual([
-      "summary", "summary", "primary", "secondary", "primary", "summary",
+      "highest", "highest", "summary", "primary", "summary", "secondary",
     ]);
     expect(transport.setImage.mock.calls[0]?.[1]).toEqual({
       isDefault: false, icons: { source: "base64", base64: expect.stringMatching(/^data:image\/png;base64,/) },
@@ -120,13 +120,19 @@ describe("PluginController", () => {
     expect(renderForAction.mock.calls.slice(-2).map(([, options]) => options.syncActive)).toEqual([true, false]);
     await controller.handleRun({ context: "u" });
     expect(renderForAction).toHaveBeenCalledTimes(3);
+    for (const mode of ["rings", "highest"]) {
+      await press("u", 101);
+      expect(renderForAction.mock.lastCall?.[1].mode).toBe(mode);
+      await press("u", 700);
+      expect(source.triggerRefresh).toHaveBeenLastCalledWith(null);
+    }
     await press("u", 101);
     await press("u", 700);
     expect(source.triggerRefresh).toHaveBeenLastCalledWith(OPENAI_CODEX_ID);
     await add("c", "claude");
     await press("c", 600);
     expect(source.triggerRefresh).toHaveBeenLastCalledWith(CLAUDE_CODE_ID);
-    expect(source.triggerRefresh).toHaveBeenCalledTimes(3);
+    expect(source.triggerRefresh).toHaveBeenCalledTimes(5);
   });
 
   it("ignora keyup isolado e usa run só antes de receber keydown no contexto", async () => {
@@ -138,8 +144,25 @@ describe("PluginController", () => {
     await press("a", 30);
     await controller.handleRun({ context: "a" });
     await controller.handleKeyUp({ context: "a" });
-    expect(renderForAction.mock.calls.map(([, options]) => options.view)).toEqual(["summary", "primary", "secondary"]);
+    expect(renderForAction.mock.calls.map(([, options]) => options.view)).toEqual(["highest", "summary", "primary"]);
     expect(source.triggerRefresh).not.toHaveBeenCalled();
+  });
+
+  it("pula a janela ausente, permite uma janela com 0% e sai dela se deixar de existir", async () => {
+    const { add, press, controller, source, renderForAction } = createController();
+    const snapshot = source.getSnapshot();
+    const codex = snapshot.providers[OPENAI_CODEX_ID]!;
+    codex.secondaryWindow = null;
+    source.getSnapshot.mockReturnValue(snapshot);
+    await add("a", "codex");
+    for (let step = 0; step < 3; step++) await press("a", 50);
+    expect(renderForAction.mock.calls.map(([, options]) => options.view)).toEqual(["highest", "summary", "primary", "highest"]);
+    codex.secondaryWindow = { name: "7d", usedPercent: 0, resetsAt: null };
+    for (let step = 0; step < 3; step++) await press("a", 50);
+    expect(renderForAction.mock.lastCall?.[1].view).toBe("secondary");
+    codex.secondaryWindow = null;
+    await controller.pollActiveInstances();
+    expect(renderForAction.mock.lastCall?.[1].view).toBe("highest");
   });
 
   it("deduplica o polling, limpa a pressão ao desativar, força re-sync e remove contextos", async () => {
@@ -198,10 +221,11 @@ describe("PluginController", () => {
     registry.register({ ...registry.require(OPENAI_CODEX_ID), id: "xai_grok", actionSuffix: "grok" });
     const { add, press, renderForAction } = createController("setImage", registry);
     await add("u");
-    for (let step = 0; step < 6; step++) await press("u", 42);
-    expect(renderForAction.mock.calls.map(([, { view, page }]) => [view, page])).toEqual([
-      ["overview", 0], ["overview", 1], [OPENAI_CODEX_ID, 0], [CLAUDE_CODE_ID, 0],
-      [GOOGLE_ANTIGRAVITY_ID, 0], ["xai_grok", 0], ["overview", 0],
+    for (let step = 0; step < 9; step++) await press("u", 42);
+    expect(renderForAction.mock.calls.map(([, { view, page, mode }]) => [view, page, mode])).toEqual([
+      ["overview", 0, "bars"], ["overview", 1, "bars"], ["overview", 0, "rings"], ["overview", 1, "rings"],
+      ["overview", 0, "highest"], [OPENAI_CODEX_ID, 0, undefined], [CLAUDE_CODE_ID, 0, undefined],
+      [GOOGLE_ANTIGRAVITY_ID, 0, undefined], ["xai_grok", 0, undefined], ["overview", 0, "bars"],
     ]);
   });
 });

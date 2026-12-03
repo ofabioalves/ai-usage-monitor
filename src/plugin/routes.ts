@@ -10,7 +10,7 @@ export interface ActionRoute {
   readonly providerId: string | null;
 }
 
-const PROVIDER_VIEWS = ["summary", "primary", "secondary"] as const;
+const PROVIDER_VIEWS = ["highest", "summary", "primary", "secondary"] as const;
 
 export const ACTION_ROUTES: Readonly<Record<string, ActionRoute>> = {
   [`${PLUGIN_UUID}.unified`]: {

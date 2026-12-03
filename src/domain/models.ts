@@ -76,9 +76,14 @@ function utcTimestamp(value: QuotaWindow["resetsAt"]): number | null {
   return Number.isFinite(timestamp) ? timestamp : null;
 }
 
+/** Retorna o instante de reset em milissegundos desde a época Unix. */
+export function resetTimestamp(window: QuotaWindow): number | null {
+  return utcTimestamp(window.resetsAt);
+}
+
 /** Retorna segundos inteiros até o reset, com mínimo de zero. */
 export function resetInSeconds(window: QuotaWindow, now = new Date()): number | null {
-  const reset = utcTimestamp(window.resetsAt);
+  const reset = resetTimestamp(window);
   const current = now.getTime();
   if (reset === null || !Number.isFinite(current)) {
     return null;

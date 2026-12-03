@@ -31,7 +31,7 @@ export interface KeyImageRendererOptions {
   defaultFontFamily?: string;
 }
 
-type OverviewOptions = Pick<OverviewSvgOptions, "page" | "syncActive" | "now">;
+type OverviewOptions = Pick<OverviewSvgOptions, "page" | "mode" | "syncActive" | "now">;
 type DetailOptions = Pick<ProviderDetailSvgOptions, "view" | "syncActive" | "now">;
 
 export interface RenderActionOptions extends OverviewOptions {
@@ -60,7 +60,7 @@ export function pngToDataUri(pngBytes: Uint8Array): string {
 }
 
 function detailView(view: string): ProviderView {
-  if (view === "summary" || view === "primary" || view === "secondary") return view;
+  if (view === "highest" || view === "summary" || view === "primary" || view === "secondary") return view;
   throw new Error(`Visão de provedor desconhecida: ${view}`);
 }
 
