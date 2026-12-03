@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.2.1
+
+### Adicionado
+
+- Actions **Sessão 5h**, **Semanal 7d** e **Pool** para acesso direto às cotas no deck.
+- Visão Geral em anéis com os três provedores na mesma tela e as demais cotas abaixo de cada anel.
+- Anéis com horário de reset nos detalhes de cota de Claude Code e Antigravity.
+
+### Corrigido
+
+- O Antigravity distingue a cota Gemini de cinco horas da semanal e preserva ambas quando disponíveis, além do Pool.
+- As Actions individuais evitam detalhes repetidos quando a informação já aparece em outra tela do ciclo.
+- A Action Visão Geral percorre Barras, Anéis e os dois layouts de Sessão 5h.
+
 ## 0.2.0
 
 ### Adicionado
