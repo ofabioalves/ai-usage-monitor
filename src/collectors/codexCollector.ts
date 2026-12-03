@@ -2,18 +2,34 @@ import { open, readdir, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { CollectorError, type ProviderCollector } from "../core/collector.js";
-import { OPENAI_CODEX_ID, type ProviderSnapshot } from "../domain/index.js";
+import { OPENAI_CODEX_ID, type ProviderSnapshot, type QuotaWindow } from "../domain/index.js";
 import { failure, quota, readJson, record, requestUsage, timestamp, type ApiOptions } from "./httpHelpers.js";
 
 interface CodexOptions extends ApiOptions { authPath?: string; sessionsDir?: string }
 const official = "https://chatgpt.com/backend-api/wham/usage";
 const plans = new Set(["free", "go", "plus", "pro", "team", "business", "enterprise", "edu"]);
 
+function parseWindow(input: unknown): QuotaWindow | null {
+  const { limit_window_seconds, window_minutes, used_percent, reset_at, resets_at } = record(input);
+  const reportedSeconds = typeof limit_window_seconds === "number" && limit_window_seconds > 0
+    && Number.isSafeInteger(limit_window_seconds) ? limit_window_seconds : null;
+  const secondsFromMinutes = typeof window_minutes === "number" ? window_minutes * 60 : 0;
+  const windowSeconds = reportedSeconds ?? (secondsFromMinutes > 0 && Number.isSafeInteger(secondsFromMinutes)
+    ? secondsFromMinutes : null);
+  const name = windowSeconds === 5 * 3600 ? "5h" : windowSeconds === 7 * 86400 ? "7d" : "Cota";
+  const window = quota(name, used_percent, reset_at ?? resets_at);
+  if (window && windowSeconds !== null) window.windowSeconds = windowSeconds;
+  return window;
+}
+
 function windows(primary: unknown, secondary: unknown) {
-  const a = record(primary), b = record(secondary);
+  const readings = [parseWindow(primary), parseWindow(secondary)].filter((window) => window !== null);
+  const fiveHour = readings.find(({ name }) => name === "5h");
+  const weekly = readings.find(({ name }) => name === "7d");
+  const other = readings.filter(({ name }) => name === "Cota");
   return {
-    primaryWindow: quota("5h", a.used_percent, a.reset_at ?? a.resets_at),
-    secondaryWindow: quota("7d", b.used_percent, b.reset_at ?? b.resets_at),
+    primaryWindow: fiveHour ?? other.shift() ?? null,
+    secondaryWindow: weekly ?? other.shift() ?? null,
   };
 }
 

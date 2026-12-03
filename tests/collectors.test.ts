@@ -4,6 +4,8 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AntigravityCollector, ClaudeCodeCollector, OpenAICodexCollector } from "../src/collectors/index.js";
 import { PollingScheduler, SnapshotStore } from "../src/core/index.js";
+import { ProviderRegistry } from "../src/domain/index.js";
+import { buildOverviewSvg } from "../src/renderer/index.js";
 
 const now = new Date("2026-04-10T12:00:00Z");
 const secret = "fixture-secret";
@@ -42,23 +44,48 @@ describe.each([["Codex", codex], ["Claude", claude]] as const)("%s", (_name, col
 it("normaliza plano e janelas do Codex", async () => {
   await creds();
   const fetch = vi.fn<typeof globalThis.fetch>(async () => Response.json({
-    plan_type: "plus", secret, rate_limit: { primary_window: { used_percent: 10, reset_at: 1700000000 },
-      secondary_window: { used_percent: 90 } },
+    plan_type: "plus", secret, rate_limit: { primary_window: { used_percent: 90, limit_window_seconds: 604800 },
+      secondary_window: { used_percent: 10, limit_window_seconds: 18000, reset_at: 1700000000 } },
   }));
   const snapshot = await codex(fetch).collect(now);
-  expect(snapshot).toMatchObject({ source: "api", planLabel: "plus", primaryWindow: { usedPercent: 10,
-    resetsAt: "2023-11-14T22:13:20.000Z" }, secondaryWindow: { usedPercent: 90 } });
+  expect(snapshot).toMatchObject({ source: "api", planLabel: "plus", primaryWindow: { name: "5h", usedPercent: 10,
+    resetsAt: "2023-11-14T22:13:20.000Z", windowSeconds: 18000 },
+  secondaryWindow: { name: "7d", usedPercent: 90, windowSeconds: 604800 } });
   expect(fetch.mock.calls[0]?.[1]?.headers).toMatchObject({ "ChatGPT-Account-ID": "account", originator: "Codex Desktop",
     Authorization: "Bearer " + secret });
   expect(JSON.stringify(snapshot)).not.toContain(secret);
 });
 
+it("mostra a cota semanal da API na Action 7d quando ela é a única disponível", async () => {
+  await creds();
+  const reset = new Date(+now + 60_000);
+  const collector = codex(async () => Response.json({
+    rate_limit: { primary_window: { used_percent: 39, limit_window_seconds: 604800, reset_at: +reset / 1000 } },
+  }));
+
+  const snapshot = await collector.collect(now);
+  expect(snapshot).toMatchObject({ primaryWindow: null,
+    secondaryWindow: { name: "7d", usedPercent: 39, resetsAt: reset.toISOString(), windowSeconds: 604800 } });
+  const data = { providers: { [collector.providerId]: snapshot }, generatedAt: now };
+  const options = { registry: ProviderRegistry.default(), mode: "sessionBars" as const, now };
+  expect(buildOverviewSvg(data, { ...options, quota: "7d" })).toContain(">39%</text>");
+  expect(buildOverviewSvg(data, options)).not.toContain(">39%</text>");
+});
+
+it("preserva o percentual da API com rótulo neutro quando a duração não foi informada", async () => {
+  await creds();
+  const collector = codex(async () => Response.json({ rate_limit: { primary_window: { used_percent: 10 } } }));
+  expect(await collector.collect(now)).toMatchObject({ primaryWindow: { name: "Cota", usedPercent: 10 }, secondaryWindow: null });
+});
+
 it("recupera o último evento válido na cauda JSONL após 403", async () => {
   await creds();
-  const event = { timestamp: "2026-04-10T11:29:59Z", payload: { type: "token_count", rate_limits: { primary: { used_percent: 80 } } } };
+  const event = { timestamp: "2026-04-10T11:29:59Z", payload: { type: "token_count",
+    rate_limits: { primary: { used_percent: 80, window_minutes: 10080 } } } };
   await writeFile(join(dir, "log.jsonl"), "x".repeat(270000) + "\n" + JSON.stringify(event) + "\n{");
   const snapshot = await codex(async () => new Response(null, { status: 403 })).collect(now);
-  expect(snapshot).toMatchObject({ source: "passive_log", status: "stale", primaryWindow: { usedPercent: 80 } });
+  expect(snapshot).toMatchObject({ source: "passive_log", status: "stale", primaryWindow: null,
+    secondaryWindow: { name: "7d", usedPercent: 80, windowSeconds: 604800 } });
 });
 
 it.each([[codex, "27", 27], [claude, "7", 120], [claude, "210", 210]] as const)(
