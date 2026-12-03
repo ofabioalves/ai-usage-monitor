@@ -1,18 +1,21 @@
 # Changelog
 
-## Não publicado
+## 0.2.0
 
 ### Adicionado
 
 - Property Inspector em português e inglês nas quatro Actions. Cada tecla tem uma visualização inicial própria, com limiares e intervalos de coleta compartilhados pelo plugin.
 - Validação das preferências e aplicação das mudanças nas teclas afetadas. Alterações de intervalo preservam o cooldown e o backoff em andamento.
 - Comando `npm run package:plugin` para gerar e verificar o ZIP instalável com o bundle, WASM, Property Inspector, ícones, traduções e licenças.
+- Telas **Sessão 5h** em colunas verticais e arcos individuais na tecla Visão Geral, com seleção de visualização inicial no Property Inspector.
+- Guia atualizado de navegação no README e artes em português e inglês para o marketplace.
 
 ### Validação
 
 - O Ulanzi Studio carregou a cópia extraída do ZIP e ativou as quatro Actions.
 - O teste com um host simulado confirmou a rejeição de valores inválidos e a restauração das preferências após reiniciar o plugin.
 - O funcionamento do Property Inspector foi validado diretamente no Ulanzi Studio.
+- A coleta e a exibição de dados no deck foram confirmadas após reiniciar o Ulanzi Studio.
 
 ## 0.1.0 — Base de desenvolvimento
 
