@@ -34,6 +34,7 @@ interface PollState {
   nextPollMs: number;
   nextEligibleMs: number;
   nextEligibleAt: string | null;
+  lastSuccessMs?: number;
   inFlight?: Promise<RefreshOutcome>;
 }
 
@@ -58,6 +59,7 @@ export class PollingScheduler implements UsageSource {
   private readonly onSnapshot?: SchedulerOptions["onSnapshot"];
   private readonly tickMs: number;
   private readonly states = new Map<string, PollState>();
+  private pollIntervalsSeconds?: Readonly<Record<string, number>>;
   private timer: ReturnType<typeof setInterval> | undefined;
   private tickInProgress = false;
 
@@ -69,6 +71,7 @@ export class PollingScheduler implements UsageSource {
     this.collectors = new Map(isCollectorMap(collectors) ? collectors : Object.entries(collectors));
     this.store = store;
     this.config = config;
+    this.pollIntervalsSeconds = config?.pollIntervalsSeconds;
     this.backoffPolicy = backoffPolicy;
     this.clock = clock;
     this.wallClock = wallClock;
@@ -115,6 +118,18 @@ export class PollingScheduler implements UsageSource {
   stop(): void {
     clearInterval(this.timer);
     this.timer = undefined;
+  }
+
+  updatePollIntervals(intervals: Readonly<Record<string, number>>): void {
+    this.pollIntervalsSeconds = { ...intervals };
+    for (const [providerId, state] of this.states) {
+      if (state.lastSuccessMs === undefined || state.consecutiveFailures > 0) continue;
+      state.nextPollMs = state.lastSuccessMs + this.pollInterval(providerId) * 1000;
+    }
+  }
+
+  private pollInterval(providerId: string): number {
+    return this.pollIntervalsSeconds?.[providerId] ?? this.registry.require(providerId).defaultPollIntervalSeconds;
   }
 
   private getState(providerId: string): PollState {
@@ -175,9 +190,10 @@ export class PollingScheduler implements UsageSource {
     const nowMs = this.clock();
     const now = this.wallClock();
     const spec = this.registry.require(providerId);
-    const pollSeconds = this.config?.pollIntervalsSeconds[providerId] ?? spec.defaultPollIntervalSeconds;
+    const pollSeconds = this.pollInterval(providerId);
     const cooldownSeconds = this.config?.refreshCooldownsSeconds[providerId] ?? spec.minRefreshCooldownSeconds;
     state.consecutiveFailures = 0;
+    state.lastSuccessMs = nowMs;
     state.nextPollMs = nowMs + pollSeconds * 1000;
     state.nextEligibleMs = nowMs + cooldownSeconds * 1000;
     state.nextEligibleAt = projectedDate(now, cooldownSeconds * 1000)?.toISOString() ?? null;

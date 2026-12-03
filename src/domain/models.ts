@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { computeSeverity } from "./formatting.js";
-import { ProviderRegistry } from "./providers.js";
+export { createDefaultConfig, type AppConfig } from "./config.js";
 
 export type ProviderStatus = "ok" | "stale" | "rate_limited" | "auth_missing" | "offline" | "error";
 export type DataSource = "api" | "local_rpc" | "passive_log" | "mock";
@@ -32,15 +32,6 @@ export interface ProviderSnapshot {
 export interface UsageSummarySnapshot {
   providers: Record<string, ProviderSnapshot>;
   generatedAt: string | Date;
-}
-
-/** Parâmetros de exibição e coleta. */
-export interface AppConfig {
-  warningThreshold: number;
-  criticalThreshold: number;
-  defaultDisplayMode: string;
-  pollIntervalsSeconds: Record<string, number>;
-  refreshCooldownsSeconds: Record<string, number>;
 }
 
 /** Verifica os limites de uso e duração da janela. */
@@ -154,16 +145,4 @@ export function contentHash(
     windowContent(snapshot.secondaryWindow, minuteBucket, now),
   ]);
   return createHash("sha256").update(JSON.stringify(content)).digest("hex");
-}
-
-/** Gera os valores padrão a partir dos provedores registrados. */
-export function createDefaultConfig(registry = ProviderRegistry.default()): AppConfig {
-  const specs = registry.listSpecs();
-  return {
-    warningThreshold: 70,
-    criticalThreshold: 90,
-    defaultDisplayMode: "overview",
-    pollIntervalsSeconds: Object.fromEntries(specs.map((spec) => [spec.id, spec.defaultPollIntervalSeconds])),
-    refreshCooldownsSeconds: Object.fromEntries(specs.map((spec) => [spec.id, spec.minRefreshCooldownSeconds])),
-  };
 }

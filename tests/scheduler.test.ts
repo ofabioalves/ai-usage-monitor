@@ -124,6 +124,7 @@ describe("PollingScheduler", () => {
       nextRefreshAt: nextEligibleAt,
     });
 
+    scheduler.updatePollIntervals({ [CLAUDE_CODE_ID]: 90 });
     time.advance(179);
     expect((await scheduler.runDuePolls())[CLAUDE_CODE_ID]).toBeUndefined();
     expect((await scheduler.refresh(CLAUDE_CODE_ID))[CLAUDE_CODE_ID]).toMatchObject({ outcome: "cooldown", nextEligibleAt });
@@ -141,6 +142,21 @@ describe("PollingScheduler", () => {
       ["ok", [CLAUDE_CODE_ID]], ["rate_limited", [CLAUDE_CODE_ID]],
       ["ok", [CLAUDE_CODE_ID]], ["error", [CLAUDE_CODE_ID]],
     ]);
+  });
+
+  it("reagenda uma coleta bem-sucedida sem adiantar o cooldown", async () => {
+    const time = clockFixture();
+    const collect = vi.fn(async (now: Date) => snapshotFor(OPENAI_CODEX_ID, now));
+    const scheduler = new PollingScheduler({ ...time, store: new SnapshotStore(), collectors: {
+      [OPENAI_CODEX_ID]: { providerId: OPENAI_CODEX_ID, collect },
+    } });
+    await scheduler.runDuePolls();
+    scheduler.updatePollIntervals({ [OPENAI_CODEX_ID]: 60 });
+    time.advance(59);
+    expect((await scheduler.runDuePolls())[OPENAI_CODEX_ID]).toBeUndefined();
+    time.advance(1);
+    expect((await scheduler.runDuePolls())[OPENAI_CODEX_ID]?.outcome).toBe("refreshed");
+    expect(collect).toHaveBeenCalledTimes(2);
   });
 
   it("avança a revisão de coletas iguais sem repetir a notificação", async () => {

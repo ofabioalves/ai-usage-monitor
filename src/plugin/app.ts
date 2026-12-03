@@ -4,11 +4,12 @@ import { dirname, join } from "node:path";
 import UlanziApi from "../../vendor/ulanzi-api/index.js";
 import { createDefaultCollectors } from "../collectors/index.js";
 import { PollingScheduler, SnapshotStore } from "../core/index.js";
-import { ProviderRegistry } from "../domain/index.js";
+import { createDefaultConfig, ProviderRegistry } from "../domain/index.js";
 import { KeyImageRenderer } from "../renderer/index.js";
 import { PluginController } from "./controller.js";
 import { MockUsageSource } from "./mockSource.js";
 import { PLUGIN_UUID } from "./routes.js";
+import { readGlobalSettings } from "./settings.js";
 
 const MAX_LOG_SIZE = 2 * 1024 * 1024;
 const logRoot = process.platform === "win32" ? process.env.LOCALAPPDATA ?? tmpdir() : tmpdir();
@@ -42,8 +43,9 @@ function errorDetails(error: unknown): string {
 async function start(): Promise<void> {
   const api = new UlanziApi();
   const registry = ProviderRegistry.default();
+  const config = createDefaultConfig(registry);
   const wasmPath = join(__dirname, "resvg.wasm");
-  const renderer = new KeyImageRenderer({ registry, wasmPath });
+  const renderer = new KeyImageRenderer({ registry, config, wasmPath });
   let timer: ReturnType<typeof setInterval> | undefined;
   let polling = false;
   let pollQueued = false;
@@ -72,7 +74,7 @@ async function start(): Promise<void> {
   }
 
   const scheduler = process.env.AI_USAGE_MONITOR_MOCK === "1" ? null : new PollingScheduler({
-    registry, collectors: createDefaultCollectors(registry),
+    registry, config, collectors: createDefaultCollectors(registry),
     store: new SnapshotStore({ registry, cachePath: join(logRoot, "ai-usage-monitor", "snapshot-cache.json") }),
     onSnapshot: () => pollVisual("snapshot"),
   });
@@ -84,6 +86,7 @@ async function start(): Promise<void> {
 
   api.onConnected(() => {
     log("Conectado ao Ulanzi Studio");
+    api.getGlobalSettings();
     if (timer) return;
     scheduler?.start();
     if (scheduler) run("coleta inicial", async () => { await scheduler.runDuePolls(); });
@@ -91,7 +94,22 @@ async function start(): Promise<void> {
   });
   api.onAdd((message) => {
     log("Action adicionada");
-    run("add", () => controller.handleAdd(message));
+    run("add", async () => {
+      const initialFrame = controller.handleAdd(message);
+      api.getSettings(message.context);
+      await initialFrame;
+    });
+  });
+  api.onDidReceiveSettings((message) => run("settings", () => controller.handleSettings(message)));
+  api.onDidReceiveGlobalSettings(({ settings: raw }) => {
+    const { settings, errors } = readGlobalSettings(raw ?? undefined, registry);
+    if (errors.length > 0) {
+      log("Preferências globais inválidas");
+      return;
+    }
+    Object.assign(config, settings);
+    scheduler?.updatePollIntervals(settings.pollIntervalsSeconds);
+    pollVisual("settings");
   });
   api.onSetActive((message) => {
     log("Visibilidade alterada");

@@ -8,5 +8,18 @@
     { "UUID": "com.ulanzi.ulanzistudio.aiusagemonitor.claude", "Name": "Claude Code", "Description": "Apresenta as quotas de 5 horas e 7 dias do Claude Code." },
     { "UUID": "com.ulanzi.ulanzistudio.aiusagemonitor.antigravity", "Name": "Google Antigravity", "Description": "Apresenta a quota de 5 horas e o pool do Antigravity." }
   ],
-  "Localization": { "AI Usage Monitor": "Monitor de Utilização de IA", "Ready": "Pronto" }
+  "Localization": {
+    "AI Usage Monitor": "Monitor de Utilização de IA", "Ready": "Pronto",
+    "initialMode": "Visualização inicial", "bars": "Barras", "rings": "Anéis", "highest": "Maior uso", "summary": "Resumo",
+    "shared": "Compartilhado entre todas as teclas", "warning": "Alerta (%)", "critical": "Crítico (%)",
+    "intervals": "Intervalos de coleta (segundos)", "save": "Salvar", "loading": "Carregando preferências…", "saving": "Salvando…",
+    "saved": "Preferências salvas.", "disconnected": "Sem conexão com o Ulanzi Studio.",
+    "loadTimeout": "Não foi possível carregar as preferências. Reabra o painel para tentar novamente.",
+    "saveTimeout": "O Studio não confirmou o salvamento. Ative esta tecla e tente novamente.",
+    "invalidStored": "As preferências salvas são inválidas. Confira os valores padrão antes de salvar.",
+    "warningThreshold": "Informe um percentual inteiro entre 0 e 100 para o alerta.",
+    "criticalThreshold": "Informe um percentual inteiro entre 0 e 100 para o limite crítico.",
+    "thresholdOrder": "O limite crítico deve ser maior que o limite de alerta.",
+    "intervalError": "{provider}: informe um número inteiro entre {min} e {max} segundos."
+  }
 }

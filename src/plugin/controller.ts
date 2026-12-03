@@ -3,6 +3,7 @@ import { ProviderRegistry } from "../domain/index.js";
 import { OVERVIEW_MODES, OVERVIEW_PAGE_SIZE, type KeyImageRenderer, type OverviewMode } from "../renderer/index.js";
 import type { UsageSource } from "./mockSource.js";
 import { ACTION_ROUTES, type ActionKind } from "./routes.js";
+import { isValidActionSettings, readInitialMode } from "./settings.js";
 
 export interface UlanziImageOptions {
   isDefault: false;
@@ -17,7 +18,8 @@ export interface UlanziTransport {
 
 export type ImageCommand = "setImage" | "setBaseDataIcon";
 export interface ContextMessage { context: string }
-export interface AddMessage extends ContextMessage { uuid: string }
+export interface SettingsMessage extends ContextMessage { settings?: unknown }
+export interface AddMessage extends SettingsMessage { uuid: string }
 export interface SetActiveMessage extends ContextMessage { active: boolean }
 export interface ClearMessage { param?: readonly ContextMessage[] | null }
 
@@ -41,8 +43,14 @@ export interface ActionState {
 }
 
 interface ActionInstance extends ActionState {
+  initialViewIndex: number;
   revision: number;
   refreshes: number;
+}
+
+function initialViewIndex(views: readonly ActionView[], unified: boolean, settings: unknown): number {
+  const mode = readInitialMode(settings, unified);
+  return Math.max(0, views.findIndex((view) => (unified ? view.mode : view.view) === mode));
 }
 
 type UsageSnapshot = ReturnType<UsageSource["getSnapshot"]>;
@@ -77,7 +85,7 @@ export class PluginController {
     this.imageCmd = options.imageCmd ?? (process.env.ULANZI_IMAGE_CMD === "setBaseDataIcon" ? "setBaseDataIcon" : "setImage");
   }
 
-  async handleAdd({ context, uuid }: AddMessage): Promise<void> {
+  async handleAdd({ context, uuid, settings }: AddMessage): Promise<void> {
     const route = Object.hasOwn(ACTION_ROUTES, uuid) ? ACTION_ROUTES[uuid] : undefined;
     if (!route) return;
 
@@ -90,11 +98,26 @@ export class PluginController {
         ...ids.map((view) => ({ view })),
       ]
       : route.views.map((view) => ({ view }));
+    const first = initialViewIndex(views, route.actionKind === "unified", settings);
     const state: ActionInstance = {
       context, actionUuid: uuid, actionKind: route.actionKind, views, providerId: route.providerId,
-      active: true, viewIndex: 0, lastEtag: null, keydownAt: null, sawKeyDown: false, revision: 0, refreshes: 0,
+      active: true, viewIndex: first, initialViewIndex: first, lastEtag: null, keydownAt: null,
+      sawKeyDown: false, revision: 0, refreshes: 0,
     };
     this.instances.set(context, state);
+    await this.pushFrame(state);
+  }
+
+  async handleSettings({ context, settings }: SettingsMessage): Promise<void> {
+    const state = this.instances.get(context);
+    if (!state) return;
+    const unified = state.actionKind === "unified";
+    if (!isValidActionSettings(settings, unified)) return;
+    const first = initialViewIndex(state.views, unified, settings);
+    if (first === state.initialViewIndex) return;
+    state.initialViewIndex = first;
+    state.viewIndex = first;
+    state.revision++;
     await this.pushFrame(state);
   }
 
@@ -173,7 +196,7 @@ export class PluginController {
     if (!state.active || this.instances.get(state.context) !== state) return;
     const summary = snapshot ?? this.options.source.getSnapshot();
     if (!isViewAvailable(state.views[state.viewIndex]!.view, state.providerId, summary)) {
-      state.viewIndex = 0;
+      state.viewIndex = state.initialViewIndex;
       state.revision++;
     }
     const revision = state.revision;

@@ -13,9 +13,10 @@ import {
   type UsageSummarySnapshot,
 } from "../domain/index.js";
 import { DARK_THEME, statusBadge, statusColor, type RenderTheme } from "./theme.js";
+import type { OVERVIEW_MODES } from "../domain/config.js";
 
+export { OVERVIEW_MODES } from "../domain/config.js";
 export const OVERVIEW_PAGE_SIZE = 3;
-export const OVERVIEW_MODES = ["bars", "rings", "highest"] as const;
 export type OverviewMode = typeof OVERVIEW_MODES[number];
 export type ProviderView = "highest" | "summary" | "primary" | "secondary";
 

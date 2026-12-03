@@ -8,5 +8,18 @@
     { "UUID": "com.ulanzi.ulanzistudio.aiusagemonitor.claude", "Name": "Claude Code", "Description": "Shows the 5-hour and 7-day Claude Code quotas." },
     { "UUID": "com.ulanzi.ulanzistudio.aiusagemonitor.antigravity", "Name": "Google Antigravity", "Description": "Shows the 5-hour and shared pool Antigravity quotas." }
   ],
-  "Localization": { "AI Usage Monitor": "AI Usage Monitor", "Ready": "Ready" }
+  "Localization": {
+    "AI Usage Monitor": "AI Usage Monitor", "Ready": "Ready",
+    "initialMode": "Initial view", "bars": "Bars", "rings": "Rings", "highest": "Highest usage", "summary": "Summary",
+    "shared": "Shared across all keys", "warning": "Warning (%)", "critical": "Critical (%)",
+    "intervals": "Polling intervals (seconds)", "save": "Save", "loading": "Loading settings…", "saving": "Saving…",
+    "saved": "Settings saved.", "disconnected": "Disconnected from Ulanzi Studio.",
+    "loadTimeout": "Settings could not be loaded. Reopen this panel to try again.",
+    "saveTimeout": "Studio did not confirm the save. Activate this key and try again.",
+    "invalidStored": "Saved settings are invalid. Review the defaults before saving.",
+    "warningThreshold": "Warning must be a whole number between 0 and 100.",
+    "criticalThreshold": "Critical must be a whole number between 0 and 100.",
+    "thresholdOrder": "The critical threshold must be higher than the warning threshold.",
+    "intervalError": "{provider}: enter a whole number between {min} and {max} seconds."
+  }
 }

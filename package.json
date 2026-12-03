@@ -10,6 +10,7 @@
     "generate:icons": "node scripts/generate-icons.mjs",
     "simulator": "node scripts/run-simulator.mjs",
     "build": "node scripts/build-plugin.mjs",
+    "package:plugin": "npm run build && python scripts/package-plugin.py",
     "check:bundle": "node --check ulanzi-plugin/com.ulanzi.aiusagemonitor.ulanziPlugin/dist/app.js"
   },
   "dependencies": {

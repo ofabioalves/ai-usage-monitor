@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AI Usage Monitor</title>
+  <link rel="stylesheet" href="inspector.css">
+  <script defer src="../dist/sdk-html/constants.js"></script>
+  <script defer src="../dist/sdk-html/eventEmitter.js"></script>
+  <script defer src="../dist/sdk-html/timers.js"></script>
+  <script defer src="../dist/sdk-html/utils.js"></script>
+  <script defer src="../dist/sdk-html/ulanziApi.js"></script>
+  <script defer src="../dist/inspector.js"></script>
+</head>
+<body class="uspi-wrapper">
+  <form id="preferences" novalidate>
+    <fieldset id="fields" disabled>
+      <label><span data-translate="initialMode">Initial view</span><select id="initial-mode"></select></label>
+      <section>
+        <h2 data-translate="shared">Shared across all keys</h2>
+        <label><span data-translate="warning">Warning (%)</span><input id="warning" type="number" min="0" max="100" required></label>
+        <label><span data-translate="critical">Critical (%)</span><input id="critical" type="number" min="0" max="100" required></label>
+      </section>
+      <section id="intervals">
+        <h2 data-translate="intervals">Polling intervals (seconds)</h2>
+      </section>
+      <button type="submit" data-translate="save">Save</button>
+    </fieldset>
+    <ul id="errors" role="alert"></ul>
+    <output id="save-status" role="status" data-translate="loading">Loading settings…</output>
+  </form>
+</body>
+</html>

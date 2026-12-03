@@ -25,6 +25,7 @@ describe("Pacote do Ulanzi Studio", () => {
     for (const action of manifest.Actions) {
       expect(action.UUID.split(".")).toHaveLength(5);
       expect(action.Icon.trim()).toBeTruthy();
+      expect(action.PropertyInspectorPath).toBe("property-inspector/index.html");
       expect(action.Controllers).toEqual(["Keypad"]);
       expect(action.Devices).toEqual(["D200", "D200H", "D200X"]);
       expect(action.state).toBe(0);
@@ -89,6 +90,20 @@ function createController(imageCmd?: ImageCommand, registry = ProviderRegistry.d
 }
 
 describe("PluginController", () => {
+  it("aplica o modo inicial restaurado e atualiza só a tecla configurada", async () => {
+    const { add, controller, press, renderForAction } = createController();
+    await controller.handleAdd({ context: "a", uuid: uuid("unified"), settings: { initialMode: "rings" } });
+    await add("b");
+    expect(renderForAction.mock.calls.map(([, options]) => options.mode)).toEqual(["rings", "bars"]);
+    await controller.handleSettings({ context: "a", settings: { initialMode: "highest" } });
+    await controller.handleSettings({ context: "a", settings: { initialMode: "summary" } });
+    await press("a", 50);
+    await controller.handleSettings({ context: "a", settings: { initialMode: "highest" } });
+    expect(renderForAction.mock.calls.map(([, options]) => options.mode)).toEqual(["rings", "bars", "highest", undefined]);
+    await controller.handleAdd({ context: "c", uuid: uuid("codex"), settings: { initialMode: "summary" } });
+    expect(renderForAction.mock.lastCall?.[1].view).toBe("summary");
+  });
+
   it("envia o frame inicial e alterna a visão de duas instâncias de forma independente", async () => {
     const { add, press, transport, renderForAction } = createController("setImage");
     await add("a", "codex");

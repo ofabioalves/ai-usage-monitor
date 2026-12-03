@@ -26,6 +26,27 @@ await build({
   logLevel: "info",
 });
 await copyFile(wasmSource, wasm);
+await build({
+  entryPoints: [join(root, "src/plugin/inspector.ts")],
+  outfile: join(dist, "inspector.js"),
+  bundle: true,
+  platform: "browser",
+  target: "chrome88",
+  format: "iife",
+  logLevel: "info",
+});
+
+const sdkDir = join(dist, "sdk-html");
+const licensesDir = join(dist, "licenses");
+await Promise.all([mkdir(sdkDir, { recursive: true }), mkdir(licensesDir, { recursive: true })]);
+await Promise.all([
+  ...["constants.js", "eventEmitter.js", "timers.js", "utils.js", "ulanziApi.js"].map((file) =>
+    copyFile(join(root, "vendor/ulanzi-html/js", file), join(sdkDir, file))),
+  copyFile(join(root, "vendor/ulanzi-api/LICENSE"), join(licensesDir, "ulanzi-node.txt")),
+  copyFile(join(root, "vendor/ulanzi-html/LICENSE"), join(licensesDir, "ulanzi-html.txt")),
+  copyFile(join(root, "node_modules/ws/LICENSE"), join(licensesDir, "ws.txt")),
+  copyFile(join(root, "vendor/resvg-wasm-LICENSE"), join(licensesDir, "resvg.txt")),
+]);
 
 const resources = iconFiles.map((file) => join(resourcesDir, file));
 const present = await Promise.all(resources.map((file) => stat(file).catch((error) => {
