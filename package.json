@@ -8,6 +8,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "generate:icons": "node scripts/generate-icons.mjs",
+    "simulator": "node scripts/run-simulator.mjs",
     "build": "node scripts/build-plugin.mjs",
     "check:bundle": "node --check ulanzi-plugin/com.ulanzi.aiusagemonitor.ulanziPlugin/dist/app.js"
   },
