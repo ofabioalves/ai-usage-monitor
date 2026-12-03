@@ -28,6 +28,17 @@ function log(message: string): void {
   }
 }
 
+function errorDetails(error: unknown): string {
+  if (!(error instanceof Error)) return "falha sem objeto Error";
+  const source = error.cause instanceof Error ? error.cause : error;
+  const code = "code" in source ? source.code : undefined;
+  if (typeof code === "string" && /^(?:E[A-Z]+|ERR_[A-Z_]+)$/.test(code)) return code;
+  if (source.name === "CompileError") return "erro de compilação WASM";
+  if (source.name === "LinkError") return "erro de vinculação WASM";
+  if (source.name === "RuntimeError") return "erro de execução WASM";
+  return "erro sem código de diagnóstico";
+}
+
 async function start(): Promise<void> {
   const api = new UlanziApi();
   const registry = ProviderRegistry.default();
@@ -38,7 +49,7 @@ async function start(): Promise<void> {
   let pollQueued = false;
 
   function run(event: string, handler: () => Promise<void>): void {
-    void handler().catch(() => log(`Falha em ${event}`));
+    void handler().catch((error: unknown) => log(`Falha em ${event} (${errorDetails(error)})`));
   }
 
   function pollVisual(event: string): void {
@@ -67,8 +78,9 @@ async function start(): Promise<void> {
   });
   const controller: PluginController = new PluginController({ transport: api, renderer, registry, source: scheduler ?? new MockUsageSource() });
 
-  log("Iniciando plugin");
+  log(`Inicializando renderer (PID ${process.pid}, Node ${process.versions.node})`);
   await renderer.init();
+  log("Renderer pronto");
 
   api.onConnected(() => {
     log("Conectado ao Ulanzi Studio");
@@ -99,10 +111,13 @@ async function start(): Promise<void> {
     process.exit(0);
   });
   api.onError(() => log("Erro na conexão com o Ulanzi Studio"));
+  log("Conectando ao Ulanzi Studio");
   api.connect(PLUGIN_UUID);
 }
 
-void start().catch(() => {
-  log("Falha ao iniciar o plugin");
+process.on("uncaughtExceptionMonitor", (error) => log(`Exceção fora do tratamento (${errorDetails(error)})`));
+process.on("exit", (code) => log(`Processo encerrado (código ${code})`));
+void start().catch((error: unknown) => {
+  log(`Falha ao iniciar o plugin (${errorDetails(error)})`);
   process.exitCode = 1;
 });
