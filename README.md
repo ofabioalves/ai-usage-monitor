@@ -4,20 +4,28 @@ Plugin do Ulanzi Studio para acompanhar as cotas de **OpenAI / Codex**, **Claude
 
 O plugin roda no Node.js embutido no Ulanzi Studio. O manifesto exige Studio 3.3.0 ou superior. O carregamento foi verificado no Windows com o Studio 3.4.16 e Node 20.12.2.
 
+![Ilustração do Ulanzi D200 com as teclas do AI Usage Monitor](docs/marketplace/d200-demonstracao-pt.png)
+
+**Artes para o marketplace** · [Capa em português](docs/marketplace/capa-pt.png) · [Sessão 5h em português](docs/marketplace/sessao-5h-pt.png) · [Capa em inglês](docs/marketplace/capa-en.png) · [Sessão 5h em inglês](docs/marketplace/sessao-5h-en.png) · [Demonstração do D200 em português](docs/marketplace/d200-demonstracao-pt.png)
+
 ## Instalação no Windows
 
 1. Obtenha o ZIP do plugin. Se estiver usando o código-fonte, siga os passos de [build e empacotamento](#build-e-empacotamento).
 2. Importe o ZIP no Ulanzi Studio. Para instalar manualmente, feche o Studio e extraia a pasta `com.ulanzi.aiusagemonitor.ulanziPlugin` em `%APPDATA%\Ulanzi\UlanziDeck\Plugins`. O arquivo `manifest.json` deve ficar diretamente dentro da pasta do plugin.
 3. Abra o Studio e arraste as Actions da categoria **AI Usage Monitor** para as teclas do D200H.
 
+Se as teclas mostrarem apenas os ícones após uma atualização, feche e reabra o Ulanzi Studio para restabelecer a conexão com o plugin.
+
 ## Uso no deck
 
 | Tecla | Visualização padrão | Toque curto |
 | --- | --- | --- |
-| Visão geral | Barras | Alterna entre Barras, Anéis, Maior uso e detalhes dos provedores. |
-| OpenAI / Codex | Maior uso do Codex | Alterna entre resumo e janelas disponíveis. |
-| Claude Code | Maior uso do Claude Code | Alterna entre resumo e janelas disponíveis. |
-| Google Antigravity | Maior uso do Antigravity | Alterna entre resumo e janelas disponíveis. |
+| Visão geral | Barras | Barras → Anéis → Maior uso → Sessão 5h (colunas) → Sessão 5h (arcos) → detalhes de Codex, Claude Code e Antigravity. |
+| OpenAI / Codex | Maior uso do Codex | Maior uso → Resumo → janela de 5h → janela de 7 dias. |
+| Claude Code | Maior uso do Claude Code | Maior uso → Resumo → janela de 5h → janela de 7 dias. |
+| Google Antigravity | Maior uso do Antigravity | Maior uso → Resumo → janela de 5h → Pool. |
+
+As telas gerais de barras e anéis mostram a cota mais consumida de cada provedor. As telas **Sessão 5h** mostram o percentual usado na janela primária de cada provedor, com `—` para leituras indisponíveis.
 
 Segure a tecla por pelo menos **600 ms** para solicitar uma atualização. Na visão geral, a atualização abrange todos os provedores. Nos detalhes e nas teclas individuais, abrange o provedor exibido. O scheduler respeita o cooldown e o backoff de cada provedor.
 
