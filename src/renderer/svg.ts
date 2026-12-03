@@ -5,6 +5,7 @@ import {
   formatCountdown,
   formatPercent,
   GOOGLE_ANTIGRAVITY_ID,
+  OPENAI_CODEX_ID,
   quotaWindows,
   resetInSeconds,
   resetTimestamp,
@@ -279,8 +280,8 @@ export function buildProviderDetailSvg(
   const circularDetails = spec.id === GOOGLE_ANTIGRAVITY_ID || spec.id === CLAUDE_CODE_ID;
   if (view === "highest") {
     const window = snapshot ? criticalWindow(snapshot) : null;
-    return svg(gauge(spec, snapshot ?? undefined, window, theme, config, windowName(spec, window),
-      circularDetails && window ? resetLabel(window, now) : undefined)
+    const reset = window && (circularDetails || spec.id === OPENAI_CODEX_ID) ? resetLabel(window, now) : undefined;
+    return svg(gauge(spec, snapshot ?? undefined, window, theme, config, windowName(spec, window), reset)
       + (circularDetails ? sync + footer : syncActive ? pill("SYNC", 140, 6, 44, theme.syncAccent, theme) : ""),
     theme, fontFamily);
   }

@@ -256,6 +256,21 @@ describe("SVG das teclas", () => {
     }
   });
 
+  it.each([
+    ["5h", new Date(2026, 11, 3, 15, 20), "15:20"],
+    ["7d", new Date(2026, 11, 10, 9, 15), "10/12 09:15"],
+  ] as const)("exibe o reset de %s no anel Maior uso do Codex", (name, resetsAt, expected) => {
+    const quota = { name, usedPercent: 41, resetsAt };
+    const provider = {
+      ...healthy,
+      primaryWindow: name === "5h" ? quota : null,
+      secondaryWindow: name === "7d" ? quota : null,
+    };
+    const detail = buildProviderDetailSvg(provider, codex, { view: "highest", now: new Date(2026, 11, 3, 13) });
+    expect(detail).toContain(`>${name}</text>`);
+    expect(detail).toContain(`>${expected}</text>`);
+  });
+
   it.each([null, "inválido", new Date(now.getTime() - 1000)])("omite o horário de reset indisponível (%s)", (resetsAt) => {
     const provider = { ...healthy, primaryWindow: { ...resetWindow, resetsAt } };
     const detail = buildProviderDetailSvg(provider, codex, { now, view: "primary" });
