@@ -27,7 +27,7 @@ As telas de detalhe mostram a data junto da hora quando o reset cai em outro dia
 
 Selecione uma Action no Studio para abrir o painel de configuração. A **visualização inicial** é salva por tecla. Os **limiares de alerta e crítico** e os **intervalos de coleta** são compartilhados entre todas as teclas. O painel indica valores inválidos e mostra quando o Studio confirma o salvamento.
 
-O Studio carregou as quatro Actions a partir do ZIP extraído. O fluxo de salvamento e restauração foi testado com um host simulado. A confirmação de persistência após reiniciar o Studio pela interface real está pendente.
+O Studio carregou as quatro Actions a partir do ZIP extraído. O funcionamento do Property Inspector também foi validado diretamente no Ulanzi Studio.
 
 ### Fontes das cotas
 

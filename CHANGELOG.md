@@ -11,7 +11,8 @@
 ### Validação
 
 - O Ulanzi Studio carregou a cópia extraída do ZIP e ativou as quatro Actions.
-- O teste com um host simulado confirmou a rejeição de valores inválidos e a restauração das preferências após reiniciar o plugin. A persistência pela interface real do Studio aguarda validação.
+- O teste com um host simulado confirmou a rejeição de valores inválidos e a restauração das preferências após reiniciar o plugin.
+- O funcionamento do Property Inspector foi validado diretamente no Ulanzi Studio.
 
 ## 0.1.0 — Base de desenvolvimento
 
