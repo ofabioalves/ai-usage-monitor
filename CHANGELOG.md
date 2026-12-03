@@ -1,0 +1,22 @@
+# Changelog
+
+## Não publicado
+
+### Adicionado
+
+- Property Inspector em português e inglês nas quatro Actions. Cada tecla tem uma visualização inicial própria, com limiares e intervalos de coleta compartilhados pelo plugin.
+- Validação das preferências e aplicação das mudanças nas teclas afetadas. Alterações de intervalo preservam o cooldown e o backoff em andamento.
+- Comando `npm run package:plugin` para gerar e verificar o ZIP instalável com o bundle, WASM, Property Inspector, ícones, traduções e licenças.
+
+### Validação
+
+- O Ulanzi Studio carregou a cópia extraída do ZIP e ativou as quatro Actions.
+- O teste com um host simulado confirmou a rejeição de valores inválidos e a restauração das preferências após reiniciar o plugin. A persistência pela interface real do Studio aguarda validação.
+
+## 0.1.0 — Base de desenvolvimento
+
+- Plugin autônomo em TypeScript para o Ulanzi Studio, com teclas de visão geral, OpenAI / Codex, Claude Code e Google Antigravity.
+- Coletores de cotas, cache local de snapshots e scheduler com cooldown e backoff para respostas `429`.
+- Visões em barras, anéis e maior uso. Detalhes com hora local de reset e navegação que pula janelas ausentes.
+- Simulador local do D200H com dados simulados.
+- Logs de diagnóstico da inicialização do plugin.
