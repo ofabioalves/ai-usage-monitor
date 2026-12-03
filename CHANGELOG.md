@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.2
+
+### Corrigido
+
+- O Codex identifica as cotas pela duração informada. Uma leitura exclusivamente semanal aparece como `7d` e fica disponível na Action **Semanal 7d**.
+- O anel **Maior uso** do Codex mostra o horário local de reset, com a data quando o reset cai em outro dia.
+
 ## 0.2.1
 
 ### Adicionado

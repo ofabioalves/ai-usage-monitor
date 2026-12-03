@@ -6,7 +6,7 @@
   "Icon": "resources/plugin-icon.png",
   "Category": "AI Usage Monitor",
   "CategoryIcon": "resources/category-icon.png",
-  "Version": "0.2.1",
+  "Version": "0.2.2",
   "CodePath": "dist/app.js",
   "Type": "JavaScript",
   "PrivateAPI": false,
