@@ -9,7 +9,7 @@ O plugin standalone roda integralmente no Node.js v20.12.2 embutido no Ulanzi St
 | [SPEC-03](SPEC-03-ulanzi-standalone-poc.md) | POC standalone no Ulanzi D200H | SPEC-01, SPEC-02 | Implementada |
 | [SPEC-04](SPEC-04-scheduler-cache.md) | Scheduler e armazenamento de snapshots | SPEC-01, SPEC-02, SPEC-03 | Implementada |
 | [SPEC-05](SPEC-05-collectors.md) | Coletores de uso reais | SPEC-01, SPEC-04 | Implementada |
-| [SPEC-06](SPEC-06-property-inspector-packaging.md) | Property Inspector e empacotamento | SPEC-03, SPEC-04, SPEC-05 | Planejada |
+| [SPEC-06](SPEC-06-property-inspector-packaging.md) | Property Inspector e empacotamento | SPEC-03, SPEC-04, SPEC-05 | Implementada e validada |
 
 ## Como adicionar um novo LLM (ex.: Grok)
 
