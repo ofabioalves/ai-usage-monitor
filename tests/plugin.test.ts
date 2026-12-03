@@ -177,14 +177,29 @@ describe("PluginController", () => {
     codex.secondaryWindow = null;
     source.getSnapshot.mockReturnValue(snapshot);
     await add("a", "codex");
-    for (let step = 0; step < 3; step++) await press("a", 50);
-    expect(renderForAction.mock.calls.map(([, options]) => options.view)).toEqual(["highest", "summary", "primary", "highest"]);
+    for (let step = 0; step < 2; step++) await press("a", 50);
+    expect(renderForAction.mock.calls.map(([, options]) => options.view)).toEqual(["highest", "primary", "highest"]);
     codex.secondaryWindow = { name: "7d", usedPercent: 0, resetsAt: null };
     for (let step = 0; step < 3; step++) await press("a", 50);
-    expect(renderForAction.mock.lastCall?.[1].view).toBe("secondary");
+    expect(renderForAction.mock.calls.slice(-3).map(([, options]) => options.view)).toEqual(["summary", "primary", "secondary"]);
     codex.secondaryWindow = null;
     await controller.pollActiveInstances();
     expect(renderForAction.mock.lastCall?.[1].view).toBe("highest");
+  });
+
+  it.each([
+    ["highest", "primaryWindow", ["highest", "secondary", "highest"]],
+    ["summary", "primaryWindow", ["summary", "highest", "summary"]],
+    ["summary", "secondaryWindow", ["summary", "highest", "summary"]],
+  ] as const)("evita duplicação no Codex com modo inicial %s e sem %s", async (initialMode, missing, views) => {
+    const { press, controller, source, renderForAction } = createController();
+    const snapshot = source.getSnapshot();
+    snapshot.providers[OPENAI_CODEX_ID]![missing] = null;
+    source.getSnapshot.mockReturnValue(snapshot);
+    await controller.handleAdd({ context: "a", uuid: uuid("codex"), settings: { initialMode } });
+    await press("a", 50);
+    await press("a", 50);
+    expect(renderForAction.mock.calls.map(([, options]) => options.view)).toEqual(views);
   });
 
   it("deduplica o polling, limpa a pressão ao desativar, força re-sync e remove contextos", async () => {

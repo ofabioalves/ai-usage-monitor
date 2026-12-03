@@ -1,5 +1,5 @@
 import { performance } from "node:perf_hooks";
-import { ProviderRegistry } from "../domain/index.js";
+import { OPENAI_CODEX_ID, ProviderRegistry } from "../domain/index.js";
 import { OVERVIEW_MODES, OVERVIEW_PAGE_SIZE, type KeyImageRenderer, type OverviewMode } from "../renderer/index.js";
 import type { UsageSource } from "./mockSource.js";
 import { ACTION_ROUTES, type ActionKind } from "./routes.js";
@@ -55,11 +55,17 @@ function initialViewIndex(views: readonly ActionView[], unified: boolean, settin
 
 type UsageSnapshot = ReturnType<UsageSource["getSnapshot"]>;
 
-function isViewAvailable(view: string, providerId: string | null, snapshot: UsageSnapshot): boolean {
+function isViewAvailable(view: string, state: ActionInstance, snapshot: UsageSnapshot): boolean {
+  const { providerId } = state;
   if (providerId === null) return true;
   const provider = Object.hasOwn(snapshot.providers, providerId) ? snapshot.providers[providerId] : undefined;
-  if (view === "primary") return provider?.primaryWindow != null;
-  if (view === "secondary") return provider?.secondaryWindow != null;
+  const hasPrimary = provider?.primaryWindow != null;
+  const hasSecondary = provider?.secondaryWindow != null;
+  const singleCodexWindow = providerId === OPENAI_CODEX_ID && hasPrimary !== hasSecondary;
+  const preferSummary = state.views[state.initialViewIndex]?.view === "summary";
+  if (view === "summary") return !singleCodexWindow || preferSummary;
+  if (view === "primary") return hasPrimary && !(singleCodexWindow && preferSummary);
+  if (view === "secondary") return hasSecondary && !(singleCodexWindow && preferSummary);
   return true;
 }
 
@@ -187,7 +193,7 @@ export class PluginController {
     const snapshot = this.options.source.getSnapshot();
     do {
       state.viewIndex = (state.viewIndex + 1) % state.views.length;
-    } while (!isViewAvailable(state.views[state.viewIndex]!.view, state.providerId, snapshot));
+    } while (!isViewAvailable(state.views[state.viewIndex]!.view, state, snapshot));
     state.revision++;
     await this.pushFrame(state, snapshot);
   }
@@ -195,7 +201,7 @@ export class PluginController {
   private async pushFrame(state: ActionInstance, snapshot?: UsageSnapshot): Promise<void> {
     if (!state.active || this.instances.get(state.context) !== state) return;
     const summary = snapshot ?? this.options.source.getSnapshot();
-    if (!isViewAvailable(state.views[state.viewIndex]!.view, state.providerId, summary)) {
+    if (!isViewAvailable(state.views[state.viewIndex]!.view, state, summary)) {
       state.viewIndex = state.initialViewIndex;
       state.revision++;
     }
