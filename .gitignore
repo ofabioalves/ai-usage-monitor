@@ -1,0 +1,8 @@
+node_modules/
+coverage/
+.vitest/
+ulanzi-plugin/*.zip
+ulanzi-plugin/com.ulanzi.aiusagemonitor.ulanziPlugin/dist/
+*.log
+.DS_Store
+Thumbs.db

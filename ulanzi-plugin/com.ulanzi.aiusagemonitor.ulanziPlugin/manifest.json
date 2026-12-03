@@ -1,0 +1,69 @@
+{
+  "Author": "Fábio Alves",
+  "Name": "AI Usage Monitor",
+  "Description": "Monitor OpenAI/Codex, Claude Code, and Google Antigravity usage limits on Ulanzi D200H.",
+  "Detail": "Displays live quota percentages, progress bars, and reset countdowns across OpenAI/Codex, Claude Code, and Google Antigravity natively inside Ulanzi Studio.",
+  "Icon": "resources/plugin-icon.png",
+  "Category": "AI Usage Monitor",
+  "CategoryIcon": "resources/category-icon.png",
+  "Version": "0.1.0",
+  "CodePath": "dist/app.js",
+  "Type": "JavaScript",
+  "PrivateAPI": false,
+  "UUID": "com.ulanzi.ulanzistudio.aiusagemonitor",
+  "OS": [
+    { "Platform": "windows", "MinimumVersion": "10" },
+    { "Platform": "mac", "MinimumVersion": "12" }
+  ],
+  "Software": { "MinVersion": "3.3.0" },
+  "Actions": [
+    {
+      "UUID": "com.ulanzi.ulanzistudio.aiusagemonitor.unified",
+      "Name": "AI Usage Overview",
+      "Icon": "resources/action-unified.png",
+      "Description": "Shows usage across all monitored providers.",
+      "Controllers": ["Keypad"],
+      "Devices": ["D200", "D200H", "D200X"],
+      "state": 0,
+      "DisableAutomaticStates": true,
+      "SupportedInMultiActions": false,
+      "States": [{ "Name": "Ready", "Image": "resources/action-unified.png" }]
+    },
+    {
+      "UUID": "com.ulanzi.ulanzistudio.aiusagemonitor.codex",
+      "Name": "OpenAI / Codex",
+      "Icon": "resources/action-codex.png",
+      "Description": "Shows the 5-hour and 7-day Codex quotas.",
+      "Controllers": ["Keypad"],
+      "Devices": ["D200", "D200H", "D200X"],
+      "state": 0,
+      "DisableAutomaticStates": true,
+      "SupportedInMultiActions": false,
+      "States": [{ "Name": "Ready", "Image": "resources/action-codex.png" }]
+    },
+    {
+      "UUID": "com.ulanzi.ulanzistudio.aiusagemonitor.claude",
+      "Name": "Claude Code",
+      "Icon": "resources/action-claude.png",
+      "Description": "Shows the 5-hour and 7-day Claude Code quotas.",
+      "Controllers": ["Keypad"],
+      "Devices": ["D200", "D200H", "D200X"],
+      "state": 0,
+      "DisableAutomaticStates": true,
+      "SupportedInMultiActions": false,
+      "States": [{ "Name": "Ready", "Image": "resources/action-claude.png" }]
+    },
+    {
+      "UUID": "com.ulanzi.ulanzistudio.aiusagemonitor.antigravity",
+      "Name": "Google Antigravity",
+      "Icon": "resources/action-antigravity.png",
+      "Description": "Shows the 5-hour and shared pool Antigravity quotas.",
+      "Controllers": ["Keypad"],
+      "Devices": ["D200", "D200H", "D200X"],
+      "state": 0,
+      "DisableAutomaticStates": true,
+      "SupportedInMultiActions": false,
+      "States": [{ "Name": "Ready", "Image": "resources/action-antigravity.png" }]
+    }
+  ]
+}

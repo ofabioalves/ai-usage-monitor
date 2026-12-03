@@ -1,0 +1,234 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, it, vi } from "vitest";
+import { CLAUDE_CODE_ID, GOOGLE_ANTIGRAVITY_ID, OPENAI_CODEX_ID, ProviderRegistry } from "../src/domain/index.js";
+import { PluginController, type ImageCommand, type UlanziTransport } from "../src/plugin/controller.js";
+import { MockUsageSource } from "../src/plugin/mockSource.js";
+import { ACTION_ROUTES, PLUGIN_UUID } from "../src/plugin/routes.js";
+import type { KeyImageRenderer } from "../src/renderer/index.js";
+import en from "../ulanzi-plugin/com.ulanzi.aiusagemonitor.ulanziPlugin/en.json";
+import manifest from "../ulanzi-plugin/com.ulanzi.aiusagemonitor.ulanziPlugin/manifest.json";
+import pt from "../ulanzi-plugin/com.ulanzi.aiusagemonitor.ulanziPlugin/pt_PT.json";
+
+const uuid = (suffix: string) => `${PLUGIN_UUID}.${suffix}`;
+
+describe("Pacote do Ulanzi Studio", () => {
+  it("declara as quatro Actions híbridas, uma entrada de estado e os locales na mesma ordem", () => {
+    expect(manifest.UUID.split(".")).toHaveLength(4);
+    expect(manifest.UUID).toBe(PLUGIN_UUID);
+    expect(manifest.Type).toBe("JavaScript");
+    expect(manifest.CodePath).toBe("dist/app.js");
+    expect(manifest.PrivateAPI).toBe(false);
+    expect(manifest.Software.MinVersion).toBe("3.3.0");
+    const ids = ["unified", "codex", "claude", "antigravity"].map(uuid);
+    expect(manifest.Actions.map(({ UUID }) => UUID)).toEqual(ids);
+    expect(Object.keys(ACTION_ROUTES)).toEqual(ids);
+    for (const action of manifest.Actions) {
+      expect(action.UUID.split(".")).toHaveLength(5);
+      expect(action.Icon.trim()).toBeTruthy();
+      expect(action.Controllers).toEqual(["Keypad"]);
+      expect(action.Devices).toEqual(["D200", "D200H", "D200X"]);
+      expect(action.state).toBe(0);
+      expect(action.DisableAutomaticStates).toBe(true);
+      expect(action.SupportedInMultiActions).toBe(false);
+      expect(action.States).toHaveLength(1);
+      expect(action.States[0]?.Name.trim()).toBeTruthy();
+    }
+    for (const locale of [en, pt]) {
+      expect(locale.Actions.map(({ UUID }) => UUID)).toEqual(ids);
+      expect(locale.Name && locale.Description && locale.Detail).toBeTruthy();
+      expect(locale.Localization.Ready).toBeTruthy();
+      expect(locale.Actions.every(({ Name, Description }) => Name.trim() && Description.trim())).toBe(true);
+    }
+  });
+
+  it("inclui os sete ícones PNG de 196 × 196 px", () => {
+    const resources = [
+      manifest.Icon,
+      manifest.CategoryIcon,
+      ...manifest.Actions.map(({ Icon }) => Icon),
+      ...manifest.Actions.map(({ States }) => States[0]!.Image),
+      "resources/offline.png",
+    ];
+    expect(new Set(resources).size).toBe(7);
+    for (const resource of resources) {
+      const file = new URL(`../ulanzi-plugin/com.ulanzi.aiusagemonitor.ulanziPlugin/${resource}`, import.meta.url);
+      const bytes = readFileSync(file);
+      expect(bytes.subarray(0, 8).toString("hex")).toBe("89504e470d0a1a0a");
+      expect(bytes.toString("ascii", 12, 16)).toBe("IHDR");
+      expect([bytes.readUInt32BE(16), bytes.readUInt32BE(20)]).toEqual([196, 196]);
+    }
+  });
+});
+
+function createController(imageCmd?: ImageCommand, registry = ProviderRegistry.default()) {
+  let now = 0;
+  const clock = () => now;
+  const mock = new MockUsageSource({ clock });
+  const source = {
+    getSnapshot: vi.fn(() => mock.getSnapshot()),
+    triggerRefresh: vi.fn((provider?: string | null) => mock.triggerRefresh(provider)),
+  };
+  const renderForAction = vi.fn<KeyImageRenderer["renderForAction"]>(async (snapshot, options) => {
+    const { action, view, page, syncActive } = options;
+    const etag = JSON.stringify([action, view, page, syncActive, Object.values(snapshot.providers).map((p) => p.primaryWindow?.usedPercent)]);
+    return { pngBytes: new Uint8Array(), dataUri: `data:image/png;base64,${etag}`, etag, width: 196, height: 196, cacheHit: false };
+  });
+  const transport = {
+    setImage: vi.fn<UlanziTransport["setImage"]>(),
+    setBaseDataIcon: vi.fn<UlanziTransport["setBaseDataIcon"]>(),
+  };
+  const controller = new PluginController({ clock, registry, source, renderer: { renderForAction }, transport, imageCmd });
+  const add = (context: string, suffix = "unified") => controller.handleAdd({ context, uuid: uuid(suffix) });
+  const advanceTime = (duration: number) => { now += duration; };
+  const press = async (context: string, duration: number) => {
+    controller.handleKeyDown({ context });
+    advanceTime(duration);
+    await controller.handleKeyUp({ context });
+  };
+  return { controller, source, transport, renderForAction, add, press, advanceTime };
+}
+
+describe("PluginController", () => {
+  it("envia o frame inicial e alterna a visão de duas instâncias de forma independente", async () => {
+    const { add, press, transport, renderForAction } = createController("setImage");
+    await add("a", "codex");
+    await add("b", "codex");
+    await press("a", 599);
+    await press("a", 80);
+    await press("b", 70);
+    await press("a", 40);
+    expect(transport.setImage.mock.calls.map(([context]) => context)).toEqual(["a", "b", "a", "a", "b", "a"]);
+    expect(renderForAction.mock.calls.map(([, options]) => options.view)).toEqual([
+      "summary", "summary", "primary", "secondary", "primary", "summary",
+    ]);
+    expect(transport.setImage.mock.calls[0]?.[1]).toEqual({
+      isDefault: false, icons: { source: "base64", base64: expect.stringMatching(/^data:image\/png;base64,/) },
+    });
+    expect(transport.setBaseDataIcon).not.toHaveBeenCalled();
+  });
+
+  it("exibe SYNC antes do refresh e solicita o provedor em foco, o dedicado ou todos", async () => {
+    const { add, press, controller, source, renderForAction, transport } = createController();
+    await add("u");
+    await press("u", 600);
+    expect(source.triggerRefresh).toHaveBeenLastCalledWith(null);
+    const syncCall = transport.setImage.mock.invocationCallOrder[1]!;
+    const refreshCall = source.triggerRefresh.mock.invocationCallOrder[0]!;
+    const finalCall = transport.setImage.mock.invocationCallOrder[2]!;
+    expect(syncCall).toBeLessThan(refreshCall);
+    expect(refreshCall).toBeLessThan(finalCall);
+    expect(renderForAction.mock.calls.slice(-2).map(([, options]) => options.syncActive)).toEqual([true, false]);
+    await controller.handleRun({ context: "u" });
+    expect(renderForAction).toHaveBeenCalledTimes(3);
+    await press("u", 101);
+    await press("u", 700);
+    expect(source.triggerRefresh).toHaveBeenLastCalledWith(OPENAI_CODEX_ID);
+    await add("c", "claude");
+    await press("c", 600);
+    expect(source.triggerRefresh).toHaveBeenLastCalledWith(CLAUDE_CODE_ID);
+    expect(source.triggerRefresh).toHaveBeenCalledTimes(3);
+  });
+
+  it("ignora keyup isolado e usa run só antes de receber keydown no contexto", async () => {
+    const { add, press, controller, source, renderForAction } = createController();
+    await add("a", "antigravity");
+    await controller.handleKeyUp({ context: "a" });
+    expect(renderForAction).toHaveBeenCalledTimes(1);
+    await controller.handleRun({ context: "a" });
+    await press("a", 30);
+    await controller.handleRun({ context: "a" });
+    await controller.handleKeyUp({ context: "a" });
+    expect(renderForAction.mock.calls.map(([, options]) => options.view)).toEqual(["summary", "primary", "secondary"]);
+    expect(source.triggerRefresh).not.toHaveBeenCalled();
+  });
+
+  it("deduplica o polling, limpa a pressão ao desativar, força re-sync e remove contextos", async () => {
+    const { add, advanceTime, controller, source, transport, renderForAction } = createController();
+    const context = "a";
+    await add(context, "claude");
+    await controller.pollActiveInstances();
+    expect(transport.setImage).toHaveBeenCalledTimes(1);
+    controller.handleKeyDown({ context });
+    await controller.handleSetActive({ context, active: false });
+    const before = renderForAction.mock.calls.length;
+    await controller.pollActiveInstances();
+    expect(renderForAction).toHaveBeenCalledTimes(before);
+    await controller.handleSetActive({ context, active: true });
+    expect(transport.setImage).toHaveBeenCalledTimes(2);
+    advanceTime(5000);
+    await controller.handleKeyUp({ context });
+    expect(source.triggerRefresh).not.toHaveBeenCalled();
+    expect(renderForAction).toHaveBeenCalledTimes(before + 1);
+    await controller.pollActiveInstances();
+    expect(transport.setImage).toHaveBeenCalledTimes(3);
+    controller.handleClear({ param: [{ context }] });
+    await controller.pollActiveInstances();
+    await controller.handleSetActive({ context, active: true });
+    expect(transport.setImage).toHaveBeenCalledTimes(3);
+  });
+
+  it("descarta um frame que termina após o contexto ser desativado", async () => {
+    const { add, controller, transport, renderForAction } = createController();
+    let finish!: (frame: Awaited<ReturnType<KeyImageRenderer["renderForAction"]>>) => void;
+    renderForAction.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+    const pending = add("a", "codex");
+    await controller.handleSetActive({ context: "a", active: false });
+    finish({ pngBytes: new Uint8Array(), dataUri: "", etag: "", width: 196, height: 196, cacheHit: false });
+    await pending;
+    expect(transport.setImage).not.toHaveBeenCalled();
+  });
+
+  it("usa setBaseDataIcon por opção ou variável de ambiente, enviando texto vazio", async () => {
+    const explicit = createController("setBaseDataIcon");
+    await explicit.add("a");
+    expect(explicit.transport.setBaseDataIcon).toHaveBeenCalledWith("a", expect.stringContaining("data:image/png;base64,"), "");
+    expect(explicit.transport.setImage).not.toHaveBeenCalled();
+    vi.stubEnv("ULANZI_IMAGE_CMD", "setBaseDataIcon");
+    try {
+      const environment = createController();
+      await environment.add("b");
+      expect(environment.transport.setBaseDataIcon).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("alterna pelas páginas do Overview antes de visitar os provedores do registro", async () => {
+    const registry = ProviderRegistry.default();
+    registry.register({ ...registry.require(OPENAI_CODEX_ID), id: "xai_grok", actionSuffix: "grok" });
+    const { add, press, renderForAction } = createController("setImage", registry);
+    await add("u");
+    for (let step = 0; step < 6; step++) await press("u", 42);
+    expect(renderForAction.mock.calls.map(([, { view, page }]) => [view, page])).toEqual([
+      ["overview", 0], ["overview", 1], [OPENAI_CODEX_ID, 0], [CLAUDE_CODE_ID, 0],
+      [GOOGLE_ANTIGRAVITY_ID, 0], ["xai_grok", 0], ["overview", 0],
+    ]);
+  });
+});
+
+describe("MockUsageSource", () => {
+  it("avança a cada 5 s, preserva resets e aplica cooldown de 1 s por provedor", () => {
+    let now = 0;
+    const source = new MockUsageSource({ clock: () => now });
+    const snapshot = () => source.getSnapshot().providers;
+    const used = (provider: string) => snapshot()[provider]?.primaryWindow?.usedPercent;
+    const original = snapshot();
+    expect(Object.keys(original)).toEqual([OPENAI_CODEX_ID, CLAUDE_CODE_ID, GOOGLE_ANTIGRAVITY_ID]);
+    now = 4999;
+    expect(snapshot()).toEqual(original);
+    now = 5000;
+    expect(used(OPENAI_CODEX_ID)).toBe(33);
+    expect(snapshot()[OPENAI_CODEX_ID]?.primaryWindow?.resetsAt).toEqual(original[OPENAI_CODEX_ID]?.primaryWindow?.resetsAt);
+    source.triggerRefresh(OPENAI_CODEX_ID);
+    expect(used(OPENAI_CODEX_ID)).toBe(34);
+    source.triggerRefresh(null);
+    expect(used(OPENAI_CODEX_ID)).toBe(34);
+    expect(used(CLAUDE_CODE_ID)).toBe(65);
+    now = 5999;
+    source.triggerRefresh(OPENAI_CODEX_ID);
+    expect(used(OPENAI_CODEX_ID)).toBe(34);
+    now = 6000;
+    source.triggerRefresh(OPENAI_CODEX_ID);
+    expect(used(OPENAI_CODEX_ID)).toBe(35);
+  });
+});

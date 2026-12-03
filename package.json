@@ -1,0 +1,25 @@
+{
+  "name": "ai-usage-monitor",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=20.12.0" },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "generate:icons": "node scripts/generate-icons.mjs",
+    "build": "node scripts/build-plugin.mjs",
+    "check:bundle": "node --check ulanzi-plugin/com.ulanzi.aiusagemonitor.ulanziPlugin/dist/app.js"
+  },
+  "dependencies": {
+    "@resvg/resvg-wasm": "^2.6.2",
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@types/ws": "^8.5.14",
+    "esbuild": "^0.25.0",
+    "typescript": "^5.8.0",
+    "vitest": "^3.1.0"
+  }
+}

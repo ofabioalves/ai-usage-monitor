@@ -1,0 +1,12 @@
+{
+  "Name": "Monitor de Utilização de IA",
+  "Description": "Monitorize os limites de utilização do OpenAI/Codex, Claude Code e Google Antigravity no Ulanzi D200H.",
+  "Detail": "Apresenta percentagens das quotas, barras de progresso e o tempo até à reposição no Ulanzi Studio.",
+  "Actions": [
+    { "UUID": "com.ulanzi.ulanzistudio.aiusagemonitor.unified", "Name": "Visão geral da utilização de IA", "Description": "Apresenta a utilização de todos os fornecedores monitorizados." },
+    { "UUID": "com.ulanzi.ulanzistudio.aiusagemonitor.codex", "Name": "OpenAI / Codex", "Description": "Apresenta as quotas de 5 horas e 7 dias do Codex." },
+    { "UUID": "com.ulanzi.ulanzistudio.aiusagemonitor.claude", "Name": "Claude Code", "Description": "Apresenta as quotas de 5 horas e 7 dias do Claude Code." },
+    { "UUID": "com.ulanzi.ulanzistudio.aiusagemonitor.antigravity", "Name": "Google Antigravity", "Description": "Apresenta a quota de 5 horas e o pool do Antigravity." }
+  ],
+  "Localization": { "AI Usage Monitor": "Monitor de Utilização de IA", "Ready": "Pronto" }
+}
