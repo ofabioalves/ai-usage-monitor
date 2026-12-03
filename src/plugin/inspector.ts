@@ -1,5 +1,6 @@
 /// <reference lib="dom" />
 import { ProviderRegistry } from "../domain/providers.js";
+import { actionRoute } from "./routes.js";
 import {
   MAX_POLL_SECONDS, modeOptions, readGlobalSettings, readInitialMode, type GlobalSettings, type InitialMode,
 } from "./settings.js";
@@ -23,7 +24,7 @@ declare const $UD: StudioInspector;
 
 const params = new URLSearchParams(location.search);
 const uuid = params.get("uuid") ?? "";
-const unified = uuid.endsWith(".unified");
+const actionKind = actionRoute(uuid)?.actionKind;
 const portuguese = (params.get("language") ?? navigator.language).toLowerCase().startsWith("pt");
 const localization: Record<string, string> = (portuguese ? pt : en).Localization;
 const translate = (key: string) => localization[key] ?? key;
@@ -46,7 +47,7 @@ document.documentElement.lang = portuguese ? "pt" : "en";
 document.querySelectorAll<HTMLElement>("[data-translate]").forEach((item) => {
   item.textContent = translate(item.dataset.translate!);
 });
-for (const choice of modeOptions(unified)) mode.add(new Option(translate(choice), choice));
+for (const choice of modeOptions(actionKind)) mode.add(new Option(translate(choice), choice));
 for (const spec of registry.listSpecs()) {
   const row = document.createElement("label");
   const input = document.createElement("input");
@@ -117,7 +118,7 @@ $UD.onError(disconnected);
 $UD.onClose(disconnected);
 $UD.onDidReceiveSettings(({ settings }) => {
   const firstLoad = actionSaved === undefined;
-  actionSaved = readInitialMode(settings, unified);
+  actionSaved = readInitialMode(settings, actionKind);
   if (firstLoad) {
     mode.value = actionSaved;
     ready();
@@ -152,7 +153,7 @@ $UD.onDidReceiveGlobalSettings(({ settings: raw }) => {
 form.addEventListener("submit", (event) => {
   event.preventDefault();
   if (fields.disabled || !actionSaved || !globalSaved) return;
-  const initialMode = readInitialMode({ initialMode: mode.value }, unified);
+  const initialMode = readInitialMode({ initialMode: mode.value }, actionKind);
   const { settings, errors } = readGlobalSettings({
     warningThreshold: warning.valueAsNumber,
     criticalThreshold: critical.valueAsNumber,

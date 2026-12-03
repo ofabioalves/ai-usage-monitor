@@ -21,6 +21,7 @@ export interface ProviderSnapshot {
   planLabel?: string | null;
   primaryWindow?: QuotaWindow | null;
   secondaryWindow?: QuotaWindow | null;
+  weeklyWindow?: QuotaWindow | null;
   collectedAt: string | Date;
   source: DataSource;
   errorCode?: string | null;
@@ -82,15 +83,18 @@ export function resetInSeconds(window: QuotaWindow, now = new Date()): number | 
   return Math.max(0, Math.floor((reset - current) / 1000));
 }
 
+export function quotaWindows(snapshot: ProviderSnapshot | null | undefined): QuotaWindow[] {
+  return [snapshot?.primaryWindow, snapshot?.weeklyWindow, snapshot?.secondaryWindow]
+    .filter((window): window is QuotaWindow => window != null);
+}
+
 /** Seleciona a janela com maior uso conhecido e prioriza a primeira no empate. */
 export function criticalWindow(snapshot: ProviderSnapshot): QuotaWindow | null {
-  const { primaryWindow, secondaryWindow } = snapshot;
-  const primaryUsed = primaryWindow?.usedPercent;
-  const secondaryUsed = secondaryWindow?.usedPercent;
-  if (secondaryWindow && secondaryUsed != null && (primaryUsed == null || secondaryUsed > primaryUsed)) {
-    return secondaryWindow;
+  let highest: QuotaWindow | null = null;
+  for (const window of quotaWindows(snapshot)) {
+    if (highest === null || (window.usedPercent ?? -1) > (highest.usedPercent ?? -1)) highest = window;
   }
-  return primaryWindow ?? secondaryWindow ?? null;
+  return highest;
 }
 
 /** Classifica o uso da janela mais crítica. */
@@ -143,6 +147,7 @@ export function contentHash(
     snapshot.errorCode ?? null,
     windowContent(snapshot.primaryWindow, minuteBucket, now),
     windowContent(snapshot.secondaryWindow, minuteBucket, now),
+    windowContent(snapshot.weeklyWindow, minuteBucket, now),
   ]);
   return createHash("sha256").update(JSON.stringify(content)).digest("hex");
 }

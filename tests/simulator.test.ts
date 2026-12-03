@@ -41,9 +41,13 @@ it("serve PNGs, mantém Actions repetidas independentes e aplica o limiar de 600
     expect(await html.text()).toContain("Simulador D200H");
     const initial = await getState();
     expect(initial.slots).toHaveLength(13);
-    expect(initial.slots.slice(0, 4).map(({ action }) => action)).toEqual(["unified", "codex", "claude", "antigravity"]);
-    expect(initial.slots[1]?.image).toMatch(/^data:image\/png;base64,/);
-    expect(initial.slots[4]).toEqual({ action: null, image: null });
+    expect(initial.slots.slice(0, 7).map(({ action }) => action)).toEqual([
+      "unified", "codex", "claude", "antigravity", "session", "weekly", "pool",
+    ]);
+    for (const { image } of initial.slots.slice(0, 7)) expect(image).toMatch(/^data:image\/png;base64,/);
+    expect(initial.slots[7]).toEqual({ action: null, image: null });
+    expect((await command({ type: "press", slot: 5, duration: 100 })).status).toBe(204);
+    expect((await getState()).slots[5]?.image).not.toEqual(initial.slots[5]?.image);
 
     expect((await command({ type: "assign", slot: 4, action: "codex" })).status).toBe(204);
     expect((await getState()).slots[4]).toEqual(initial.slots[1]);

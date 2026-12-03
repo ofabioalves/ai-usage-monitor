@@ -165,13 +165,67 @@ describe("SVG das teclas", () => {
     } };
     const rings = buildOverviewSvg(data, { registry: extended, mode: "rings" });
     for (const code of ["OAI", "CLD", "AGY"]) expect(rings).toContain(`>${code}</text>`);
+    expect(rings).toContain(">1/2</text>");
     expect(rings).toContain("stroke-dasharray");
     expect(rings).not.toContain(">GRK</text>");
-    expect(buildOverviewSvg(data, { registry: extended, mode: "rings", page: 1 })).toContain(">GRK</text>");
+    const secondPage = buildOverviewSvg(data, { registry: extended, mode: "rings", page: 1 });
+    expect(secondPage).toContain(">GRK</text>");
+    expect(secondPage).toContain(">100%</text>");
     const highest = buildOverviewSvg(data, { registry: extended, mode: "highest" });
     expect(highest).toContain(">GRK</text>");
     expect(highest).toContain(">100%</text>");
     expect(highest).not.toContain("stroke-dasharray");
+  });
+
+  it("agrupa as cotas em uma única tela e preserva 0%", () => {
+    const spec = registry.require(GOOGLE_ANTIGRAVITY_ID);
+    const provider = {
+      ...summary.providers[spec.id]!,
+      primaryWindow: { ...resetWindow, usedPercent: 0, windowSeconds: 18000 },
+      weeklyWindow: { ...resetWindow, name: "7d", usedPercent: 86 },
+      secondaryWindow: { ...resetWindow, name: "Pool", usedPercent: 36 },
+    };
+    const data = { ...summary, providers: { [spec.id]: provider } };
+    const rings = buildOverviewSvg(data, { registry, mode: "rings", now });
+    const details = buildProviderDetailSvg(provider, spec, { now });
+    for (const caption of ["5h", "0%", "7d", "86%", "Pool", "36%"]) {
+      expect(details).toContain(`>${caption}</text>`);
+    }
+    for (const caption of ["OAI", "CLD", "AGY", "7d", "86%", "5h 0%", "Pool 36%"]) {
+      expect(rings).toContain(`>${caption}</text>`);
+    }
+    expect(rings).not.toContain(">1/3</text>");
+    expect(rings.match(/<circle/g)).toHaveLength(4);
+    for (const view of ["highest", "weekly"] as const) {
+      const weekly = buildProviderDetailSvg(provider, spec, { view, now });
+      expect(weekly).toContain(">7d</text>");
+      expect(weekly).toContain(">86%</text>");
+      expect(weekly).not.toContain(">36%</text>");
+    }
+    expect(buildProviderDetailSvg(provider, spec, { view: "highest", now }))
+      .toBe(buildProviderDetailSvg(provider, spec, { view: "weekly", now }));
+    const missing = { ...data, providers: { [spec.id]: { ...provider, primaryWindow: null, weeklyWindow: null } } };
+    const available = buildOverviewSvg(missing, { registry, mode: "rings", now });
+    expect(available).toContain(">Pool</text>");
+    expect(available).toContain(">7d —</text>");
+    expect(available).toContain(">5h —</text>");
+    for (const mode of ["sessionBars", "sessionRings"] as const) {
+      const weekly = buildOverviewSvg(data, { registry, mode, quota: "7d", now });
+      expect(weekly).toContain(">SEMANAL 7D</text>");
+      expect(weekly).toContain(">86%</text>");
+      expect(weekly).toContain(">—</text>");
+      expect(weekly).not.toContain(">36%</text>");
+      expect(weekly).not.toContain(">0%</text>");
+    }
+    const pool = buildProviderDetailSvg(provider, spec, { view: "secondary", now });
+    expect(pool).toContain("<circle");
+    expect(pool).toContain(">Pool</text>");
+    expect(pool).toContain(">36%</text>");
+    expect(pool).toContain(new Intl.DateTimeFormat("pt-BR", { hour: "2-digit", minute: "2-digit" }).format(after(150)));
+    const claude = registry.require("claude_code");
+    const claudeDetail = buildProviderDetailSvg({ ...provider, primaryWindow: resetWindow }, claude, { view: "primary", now });
+    expect(claudeDetail).toContain("<circle");
+    expect(claudeDetail).toContain(">75%</text>");
   });
 
   it("mostra o maior uso da LLM, preservando 0% e distinguindo ausência de leitura", () => {
@@ -262,6 +316,11 @@ describe("PNG e cache LRU", () => {
     expect(await renderer.renderForAction(summary, { action: "codex", now })).toMatchObject({ etag: detail.etag });
     const secondary = await renderer.renderForAction(summary, { action: "antigravity", view: "secondary", now });
     expect(secondary.etag).not.toBe(detail.etag);
+    expect(await renderer.renderForAction(summary, { action: "pool", now })).toMatchObject({ etag: secondary.etag });
+    expect(await renderer.renderForAction(summary, { action: "session", mode: "rings", now }))
+      .toMatchObject({ etag: sessionFrames[1]!.etag });
+    const weekly = await renderer.renderForAction(summary, { action: "weekly", mode: "rings", now });
+    expect(weekly.etag).not.toBe(sessionFrames[1]!.etag);
     await expect(renderer.renderForAction(summary, { action: "missing" })).rejects.toThrow("Action desconhecida");
     await expect(renderer.renderForAction(summary, { action: "unified", view: "missing" })).rejects.toThrow("ID de provedor desconhecido");
     await expect(renderer.renderForAction(summary, { action: "codex", view: "overview" })).rejects.toThrow("Visão de provedor desconhecida");

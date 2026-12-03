@@ -1,9 +1,9 @@
 import { performance } from "node:perf_hooks";
-import { OPENAI_CODEX_ID, ProviderRegistry } from "../domain/index.js";
-import { OVERVIEW_MODES, OVERVIEW_PAGE_SIZE, type KeyImageRenderer, type OverviewMode } from "../renderer/index.js";
+import { criticalWindow, OPENAI_CODEX_ID, ProviderRegistry } from "../domain/index.js";
+import { overviewPageCount, type KeyImageRenderer, type OverviewMode } from "../renderer/index.js";
 import type { UsageSource } from "./mockSource.js";
-import { ACTION_ROUTES, type ActionKind } from "./routes.js";
-import { isValidActionSettings, readInitialMode } from "./settings.js";
+import { actionRoute, type ActionKind } from "./routes.js";
+import { isValidActionSettings, readInitialMode, UNIFIED_MODES } from "./settings.js";
 
 export interface UlanziImageOptions {
   isDefault: false;
@@ -48,9 +48,9 @@ interface ActionInstance extends ActionState {
   refreshes: number;
 }
 
-function initialViewIndex(views: readonly ActionView[], unified: boolean, settings: unknown): number {
-  const mode = readInitialMode(settings, unified);
-  return Math.max(0, views.findIndex((view) => (unified ? view.mode : view.view) === mode));
+function initialViewIndex(views: readonly ActionView[], actionKind: ActionKind, settings: unknown): number {
+  const mode = readInitialMode(settings, actionKind);
+  return Math.max(0, views.findIndex((view) => (view.mode ?? view.view) === mode));
 }
 
 type UsageSnapshot = ReturnType<UsageSource["getSnapshot"]>;
@@ -64,8 +64,14 @@ function isViewAvailable(view: string, state: ActionInstance, snapshot: UsageSna
   const singleCodexWindow = providerId === OPENAI_CODEX_ID && hasPrimary !== hasSecondary;
   const preferSummary = state.views[state.initialViewIndex]?.view === "summary";
   if (view === "summary") return !singleCodexWindow || preferSummary;
-  if (view === "primary") return hasPrimary && !(singleCodexWindow && preferSummary);
-  if (view === "secondary") return hasSecondary && !(singleCodexWindow && preferSummary);
+  if (view !== "primary" && view !== "weekly" && view !== "secondary") return true;
+
+  const window = view === "primary" ? provider?.primaryWindow
+    : view === "weekly" ? provider?.weeklyWindow : provider?.secondaryWindow;
+  if (!window || (singleCodexWindow && preferSummary)) return false;
+  if (provider && (state.actionKind === "claude" || state.actionKind === "antigravity")) {
+    return window !== criticalWindow(provider);
+  }
   return true;
 }
 
@@ -92,19 +98,24 @@ export class PluginController {
   }
 
   async handleAdd({ context, uuid, settings }: AddMessage): Promise<void> {
-    const route = Object.hasOwn(ACTION_ROUTES, uuid) ? ACTION_ROUTES[uuid] : undefined;
+    const route = actionRoute(uuid);
     if (!route) return;
 
-    const ids = this.registry.orderedIds();
-    const pages = Math.max(1, Math.ceil(ids.length / OVERVIEW_PAGE_SIZE));
-    const views: ActionView[] = route.actionKind === "unified"
-      ? [
-        ...OVERVIEW_MODES.flatMap((mode) => Array.from({ length: mode === "highest" ? 1 : pages },
-          (_, page) => ({ view: "overview", mode, page }))),
-        ...ids.map((view) => ({ view })),
-      ]
-      : route.views.map((view) => ({ view }));
-    const first = initialViewIndex(views, route.actionKind === "unified", settings);
+    const providerCount = this.registry.orderedIds().length;
+    const overviewViews = (modes: readonly OverviewMode[], pageMode?: OverviewMode) =>
+      modes.flatMap((mode) => Array.from({ length: overviewPageCount(pageMode ?? mode, providerCount) },
+        (_, page) => ({ view: "overview", mode, page })));
+    let views: ActionView[];
+    if (route.actionKind === "unified") {
+      views = overviewViews(UNIFIED_MODES);
+    } else if (route.quota === "Pool") {
+      views = [{ view: "overview", mode: "rings", page: 0 }];
+    } else if (route.quota) {
+      views = overviewViews(["bars", "rings"], "sessionBars");
+    } else {
+      views = route.views.map((view) => ({ view }));
+    }
+    const first = initialViewIndex(views, route.actionKind, settings);
     const state: ActionInstance = {
       context, actionUuid: uuid, actionKind: route.actionKind, views, providerId: route.providerId,
       active: true, viewIndex: first, initialViewIndex: first, lastEtag: null, keydownAt: null,
@@ -117,9 +128,8 @@ export class PluginController {
   async handleSettings({ context, settings }: SettingsMessage): Promise<void> {
     const state = this.instances.get(context);
     if (!state) return;
-    const unified = state.actionKind === "unified";
-    if (!isValidActionSettings(settings, unified)) return;
-    const first = initialViewIndex(state.views, unified, settings);
+    if (!isValidActionSettings(settings, state.actionKind)) return;
+    const first = initialViewIndex(state.views, state.actionKind, settings);
     if (first === state.initialViewIndex) return;
     state.initialViewIndex = first;
     state.viewIndex = first;
@@ -157,13 +167,11 @@ export class PluginController {
       return;
     }
 
-    const { view } = state.views[state.viewIndex]!;
-    const target = state.providerId ?? (view && view !== "overview" ? view : null);
     state.refreshes++;
     state.revision++;
     try {
       await this.pushFrame(state);
-      await this.options.source.triggerRefresh(target);
+      await this.options.source.triggerRefresh(state.providerId);
     } finally {
       state.refreshes--;
       state.revision++;

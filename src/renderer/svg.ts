@@ -1,9 +1,11 @@
 import {
   computeSeverity,
   criticalWindow,
+  CLAUDE_CODE_ID,
   formatCountdown,
   formatPercent,
   GOOGLE_ANTIGRAVITY_ID,
+  quotaWindows,
   resetInSeconds,
   resetTimestamp,
   type AppConfig,
@@ -19,7 +21,7 @@ import type { OVERVIEW_MODES } from "../domain/config.js";
 export { OVERVIEW_MODES } from "../domain/config.js";
 export const OVERVIEW_PAGE_SIZE = 3;
 export type OverviewMode = typeof OVERVIEW_MODES[number];
-export type ProviderView = "highest" | "summary" | "primary" | "secondary";
+export type ProviderView = "highest" | "summary" | "primary" | "weekly" | "secondary";
 
 export interface SvgOptions {
   config?: AppConfig;
@@ -33,6 +35,7 @@ export interface OverviewSvgOptions extends SvgOptions {
   registry: ProviderRegistry;
   page?: number;
   mode?: OverviewMode;
+  quota?: "5h" | "7d";
 }
 
 export interface ProviderDetailSvgOptions extends SvgOptions {
@@ -114,6 +117,11 @@ function providerSnapshot(summary: UsageSummarySnapshot, id: string): ProviderSn
   return Object.hasOwn(summary.providers, id) ? summary.providers[id] : undefined;
 }
 
+function windowName(spec: ProviderSpec, window: QuotaWindow | null | undefined): string | undefined {
+  if (spec.id === GOOGLE_ANTIGRAVITY_ID && window?.name === "5h" && window.windowSeconds == null) return "Gemini";
+  return window?.name;
+}
+
 function ring(x: number, y: number, radius: number, thickness: number, value: number | null | undefined,
   color: string, theme: RenderTheme, dimmed: boolean): string {
   const circle = `<circle cx="${x}" cy="${y}" r="${radius}" fill="none" stroke-width="${thickness}"`;
@@ -126,7 +134,7 @@ function ring(x: number, y: number, radius: number, thickness: number, value: nu
 }
 
 function gauge(spec: ProviderSpec, snapshot: ProviderSnapshot | undefined, window: QuotaWindow | null,
-  theme: RenderTheme, config: AppConfig | undefined, subtitle?: string): string {
+  theme: RenderTheme, config: AppConfig | undefined, subtitle?: string, reset?: string): string {
   const status = snapshot?.status ?? "offline";
   const dimmed = status !== "ok";
   const value = window?.usedPercent;
@@ -134,21 +142,27 @@ function gauge(spec: ProviderSpec, snapshot: ProviderSnapshot | undefined, windo
   const badge = statusBadge(status);
   return ring(98, 99, 73, 12, value, progressColor(value, spec.accentColor, theme, config), theme, dimmed)
     + (badge ? pill(badge, 12, 6, 37, statusColor(status, spec.accentColor, theme), theme) : "")
-    + label(truncate(spec.shortCode, 4), 98, subtitle ? 76 : 84, 27, theme.text, 700, "middle")
-    + label(formatPercent(value), 98, subtitle ? 119 : 129, 48, color, 700, "middle")
-    + (subtitle ? label(truncate(subtitle, 9), 98, 144, 17, color, 700, "middle") : "");
+    + label(truncate(spec.shortCode, 4), 98, reset ? 64 : subtitle ? 76 : 84, 27, theme.text, 700, "middle")
+    + label(formatPercent(value), 98, reset ? 108 : subtitle ? 119 : 129, 48, color, 700, "middle")
+    + (subtitle ? label(truncate(subtitle, 9), 98, reset ? 131 : 144, 17, color, 700, "middle") : "")
+    + (reset ? label(reset, 98, 151, 13, color, 700, "middle") : "");
 }
 
-/** Desenha as cotas mais usadas ou a janela de 5h. */
+export function overviewPageCount(mode: OverviewMode, providers: number): number {
+  if (mode === "highest") return 1;
+  return Math.max(1, Math.ceil(providers / OVERVIEW_PAGE_SIZE));
+}
+
+/** Desenha as janelas disponíveis, as mais usadas ou a sessão de 5h. */
 export function buildOverviewSvg(summary: UsageSummarySnapshot, options: OverviewSvgOptions): string {
   const {
-    registry, mode = "bars", page = 0, theme = DARK_THEME, fontFamily = "sans-serif", config, syncActive = false,
+    registry, mode = "bars", page = 0, quota = "5h", theme = DARK_THEME, fontFamily = "sans-serif", config, syncActive = false,
   } = options;
   const session = mode === "sessionBars" || mode === "sessionRings";
   const readings = registry.listSpecs().map((spec) => {
     const snapshot = providerSnapshot(summary, spec.id);
-    const primary = snapshot?.primaryWindow;
-    const sessionWindow = spec.id === GOOGLE_ANTIGRAVITY_ID && primary?.windowSeconds !== 5 * 3600 ? null : primary;
+    const sessionWindow = quotaWindows(snapshot).find((window) =>
+      window.name === quota && (quota !== "5h" || spec.id !== GOOGLE_ANTIGRAVITY_ID || window.windowSeconds === 5 * 3600));
     const window = session ? sessionWindow ?? null : snapshot ? criticalWindow(snapshot) : null;
     return { spec, snapshot, window };
   });
@@ -163,10 +177,42 @@ export function buildOverviewSvg(summary: UsageSummarySnapshot, options: Overvie
     return svg(body + sync, theme, fontFamily);
   }
 
-  const totalPages = Math.max(1, Math.ceil(readings.length / OVERVIEW_PAGE_SIZE));
+  const totalPages = overviewPageCount(mode, readings.length);
   const activePage = Number.isNaN(page) ? 0 : Math.max(0, Math.min(totalPages - 1, Math.trunc(page)));
+  const pagination = totalPages > 1 ? pill(`${activePage + 1}/${totalPages}`, 12, 6, 35, theme.unknown, theme) : "";
   const first = activePage * OVERVIEW_PAGE_SIZE;
   const pageReadings = readings.slice(first, first + OVERVIEW_PAGE_SIZE);
+  if (mode === "rings") {
+    const columns = pageReadings.map(({ spec, snapshot, window }, index) => {
+      const x = 98 + (index - (pageReadings.length - 1) / 2) * 61;
+      const status = snapshot?.status ?? "offline";
+      const dimmed = status !== "ok";
+      const badge = statusBadge(status);
+      const color = dimmed ? theme.staleText : theme.text;
+      const value = window?.usedPercent;
+      const mainName = windowName(spec, window);
+      const other = quotaWindows(snapshot).filter((item) => item !== window)
+        .map((item) => ({ name: windowName(spec, item) ?? item.name, value: item.usedPercent }));
+      const expectedNames = spec.id === GOOGLE_ANTIGRAVITY_ID ? ["5h", "7d", "Pool"] : spec.windowLabels;
+      if (window) {
+        for (const name of expectedNames) {
+          if (other.length === 2) break;
+          if (name !== mainName && !other.some((item) => item.name === name)) other.push({ name, value: null });
+        }
+      }
+      return label(truncate(spec.shortCode, 4), x, 42, 14, theme.text, 700, "middle")
+        + ring(x, 76, 25, 5, value, progressColor(value, spec.accentColor, theme, config), theme, dimmed)
+        + label(value == null ? "—" : formatPercent(value), x, 82, 17, color, 700, "middle")
+        + (mainName ? label(truncate(mainName, 8), x, 117, 14, color, 700, "middle") : "")
+        + other.map(({ name, value: used }, slot) => label(
+          `${truncate(name, 6)} ${used == null ? "—" : formatPercent(used)}`, x, 145 + slot * 20, 12, color, 700, "middle",
+        )).join("")
+        + (badge ? pill(badge, x - 17, 174, 34, statusColor(status, spec.accentColor, theme), theme) : "");
+    }).join("");
+    const title = label("VISÃO GERAL", 98, 23, 13, theme.text, 700, "middle");
+    return svg(title + (columns || empty) + pagination + sync, theme, fontFamily);
+  }
+
   const rows = pageReadings.map(({ spec, snapshot, window }, index) => {
     const status = snapshot?.status ?? "offline";
     const badge = statusBadge(status);
@@ -189,22 +235,13 @@ export function buildOverviewSvg(summary: UsageSummarySnapshot, options: Overvie
         + `<g opacity="${dimmed ? 0.56 : 1}">${rect(x - 12, 75, 24, 78, 5, theme.unknown)}`
         + (height > 0 ? rect(x - 12, 153 - height, 24, height, 5, color) : "") + "</g>" + caption;
     }
-    if (mode === "rings") {
-      const y = 53 + index * 48;
-      const color = progressColor(value, spec.accentColor, theme, config);
-      return ring(64, 101, 50 - index * 15, 10, value, color, theme, dimmed)
-        + rect(126, y - 10, 8, 8, 2, color)
-        + label(code, 138, y, 17, theme.text, 700)
-        + label(formatPercent(value), 126, y + 26, 26, valueColor, 700);
-    }
     const y = 49 + index * 54;
     return label(code, 16, y, badge ? 23 : 27, theme.text, 700)
       + (badge ? pill(badge, 68, y - 20, 28, statusColor(status, spec.accentColor, theme), theme) : "")
       + label(formatPercent(value), 180, y, badge ? 30 : 32, valueColor, 700, "end")
       + progress(value, 16, y + 8, 164, spec.accentColor, theme, config, dimmed, 10);
   }).join("");
-  const pagination = totalPages > 1 ? pill(`${activePage + 1}/${totalPages}`, 12, 6, 35, theme.unknown, theme) : "";
-  const title = session ? label("SESSÃO 5H", 98, 39, 14, theme.text, 700, "middle") : "";
+  const title = session ? label(quota === "7d" ? "SEMANAL 7D" : "SESSÃO 5H", 98, 39, 14, theme.text, 700, "middle") : "";
   return svg((rows || empty) + title + pagination + sync, theme, fontFamily);
 }
 
@@ -225,52 +262,66 @@ export function buildProviderDetailSvg(
   options: ProviderDetailSvgOptions = {},
 ): string {
   const { view = "summary", theme = DARK_THEME, fontFamily = "sans-serif", syncActive, config, now = new Date() } = options;
-  const primary = snapshot?.primaryWindow;
-  const primaryWindow = spec.id === GOOGLE_ANTIGRAVITY_ID && primary?.name === "5h" && primary.windowSeconds == null
-    ? { ...primary, name: "Gemini" }
-    : primary;
-  if (view === "highest") {
-    const window = snapshot ? criticalWindow(snapshot) : null;
-    const name = window === primary ? primaryWindow?.name : window?.name;
-    return svg(gauge(spec, snapshot ?? undefined, window, theme, config, name)
-      + (syncActive ? pill("SYNC", 140, 6, 44, theme.syncAccent, theme) : ""), theme, fontFamily);
-  }
   const status = snapshot?.status ?? "offline";
   const badge = statusBadge(status);
   const dimmed = status !== "ok";
   const valueColor = dimmed ? theme.staleText : theme.text;
-  const windows = [primaryWindow, snapshot?.secondaryWindow] as const;
-  const hasWindows = windows.some(Boolean);
+  const windows = quotaWindows(snapshot);
   const retry = snapshot?.status === "rate_limited" && snapshot.nextRefreshAt != null;
-  const windowPanel = (window: QuotaWindow | null | undefined, fallback: string, y: number, focus: boolean) => {
-    const height = focus ? 104 : 57;
+  const sync = syncActive ? pill("SYNC", 140, 10, 44, theme.syncAccent, theme) : "";
+  const footer = (snapshot?.planLabel ? label(truncate(snapshot.planLabel, retry ? 11 : 27), 13, 185, 12, theme.muted) : "")
+    + (retry ? retryCountdown(retrySeconds(snapshot, now), 183, 190, 15, theme.staleText) : "");
+  const focused = {
+    primary: [snapshot?.primaryWindow, spec.windowLabels[0]],
+    weekly: [snapshot?.weeklyWindow, "7d"],
+    secondary: [snapshot?.secondaryWindow, spec.windowLabels[1]],
+  } as const;
+  const circularDetails = spec.id === GOOGLE_ANTIGRAVITY_ID || spec.id === CLAUDE_CODE_ID;
+  if (view === "highest") {
+    const window = snapshot ? criticalWindow(snapshot) : null;
+    return svg(gauge(spec, snapshot ?? undefined, window, theme, config, windowName(spec, window),
+      circularDetails && window ? resetLabel(window, now) : undefined)
+      + (circularDetails ? sync + footer : syncActive ? pill("SYNC", 140, 6, 44, theme.syncAccent, theme) : ""),
+    theme, fontFamily);
+  }
+  if (view !== "summary" && circularDetails) {
+    const [window, fallback] = focused[view];
+    return svg(gauge(spec, snapshot ?? undefined, window ?? null, theme, config, windowName(spec, window) ?? fallback,
+      resetLabel(window, now)) + sync + footer, theme, fontFamily);
+  }
+  const windowPanel = (window: QuotaWindow | null | undefined, fallback: string, y: number, layout: "focus" | "normal" | "compact") => {
+    const focus = layout === "focus";
+    const compact = layout === "compact";
+    const height = focus ? 104 : compact ? 40 : 57;
     const reset = resetLabel(window, now);
     return rect(12, y, 172, height, 8, theme.panel)
-      + label(truncate(window?.name || fallback, focus ? 12 : 9), 21, y + 21, focus ? 19 : 16, valueColor, 700)
-      + label(formatPercent(window?.usedPercent), 175, y + (focus ? 53 : 23), focus ? 42 : 28, valueColor, 700, "end")
-      + label(reset, 21, y + (focus ? 85 : 45), focus && reset.length <= 5 ? 34 : 25, valueColor, 700)
-      + progress(window?.usedPercent, 21, y + height - 8, 154, spec.accentColor, theme, config, dimmed);
+      + label(truncate(windowName(spec, window) || fallback, focus ? 12 : 9), 21, y + (compact ? 16 : 21), focus ? 19 : 16, valueColor, 700)
+      + label(formatPercent(window?.usedPercent), 175, y + (focus ? 53 : 23), focus ? 42 : compact ? 23 : 28, valueColor, 700, "end")
+      + label(reset, 21, y + (focus ? 85 : compact ? 32 : 45), compact ? 15 : focus && reset.length <= 5 ? 34 : 25, valueColor, 700)
+      + progress(window?.usedPercent, 21, y + height - (compact ? 5 : 8), 154, spec.accentColor, theme, config, dimmed, compact ? 3 : 5);
   };
-  const body = hasWindows
-    ? view === "summary"
-      ? windows[0] && windows[1]
-        ? windowPanel(windows[0], spec.windowLabels[0], 57, false) + windowPanel(windows[1], spec.windowLabels[1], 117, false)
-        : windowPanel(windows[0] ?? windows[1], windows[0] ? spec.windowLabels[0] : spec.windowLabels[1], 57, true)
-      : view === "primary"
-        ? windowPanel(windows[0], spec.windowLabels[0], 68, true)
-        : windowPanel(windows[1], spec.windowLabels[1], 68, true)
-    : rect(12, 66, 172, 94, 8, theme.panel)
+  let body: string;
+  if (!windows.length) {
+    body = rect(12, 66, 172, 94, 8, theme.panel)
       + label(detailUnavailable(snapshot ?? undefined), 98, 105, 17, valueColor, 700, "middle")
       + label(snapshot ? "--" : "Provedor offline", 98, 132, 13, theme.muted, 400, "middle");
+  } else if (view === "summary") {
+    const compact = windows.length === 3;
+    const layout = compact ? "compact" : windows.length === 1 ? "focus" : "normal";
+    body = windows.map((window, index) => windowPanel(window, window.name,
+      compact ? 55 + index * 42 : 57 + index * 60, layout)).join("");
+  } else {
+    const [window, fallback] = focused[view];
+    body = windowPanel(window, fallback, 68, "focus");
+  }
 
   return svg(
     pill(truncate(spec.shortCode, 4), 12, 10, 36, spec.accentColor, theme)
       + (badge ? pill(badge, 52, 10, 37, statusColor(status, spec.accentColor, theme), theme) : "")
-      + (syncActive ? pill("SYNC", 140, 10, 44, theme.syncAccent, theme) : "")
+      + sync
       + label(truncate(spec.displayName, 17), 12, 47, 22, theme.text, 700)
       + body
-      + (snapshot?.planLabel ? label(truncate(snapshot.planLabel, retry ? 11 : 27), 13, 185, 12, theme.muted) : "")
-      + (retry ? retryCountdown(retrySeconds(snapshot, now), 183, 190, 15, theme.staleText) : ""),
+      + footer,
     theme, fontFamily,
   );
 }

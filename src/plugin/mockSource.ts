@@ -54,15 +54,15 @@ export class MockUsageSource implements UsageSource {
     for (const [index, { id, plan, baseline, secondaryHours }] of PROFILES.entries()) {
       const spec = mockRegistry.require(id);
       const refresh = this.refreshes.get(id);
-      const window = (slot: 0 | 1, hours: number): QuotaWindow => {
+      const window = (name: string, hours: number, initialUsage: number, usagePerTick = 0.5): QuotaWindow => {
         const duration = hours * HOUR_MS;
         const initialReset = this.startedAt + Math.round(duration * (0.27 + index * 0.13));
         const cycles = now < initialReset ? 0 : Math.floor((now - initialReset) / duration) + 1;
         const resetsAt = initialReset + cycles * duration;
         const windowTick = cycles === 0 ? tick : Math.max(0, Math.floor((now - resetsAt + duration) / this.tickMs));
-        const usage = (cycles === 0 ? baseline[slot] : 0) + windowTick * (slot === 0 ? 1 : 0.5) + (refresh?.count ?? 0);
+        const usage = (cycles === 0 ? initialUsage : 0) + windowTick * usagePerTick + (refresh?.count ?? 0);
         return {
-          name: spec.windowLabels[slot],
+          name,
           usedPercent: Math.min(100, usage),
           resetsAt: new Date(resetsAt),
           windowSeconds: hours * 3600,
@@ -74,8 +74,9 @@ export class MockUsageSource implements UsageSource {
         source: "mock",
         planLabel: plan,
         collectedAt: new Date(Math.max(collectedAt, refresh?.at ?? this.startedAt)),
-        primaryWindow: window(0, 5),
-        secondaryWindow: window(1, secondaryHours),
+        primaryWindow: window(spec.windowLabels[0], 5, baseline[0], 1),
+        secondaryWindow: window(spec.windowLabels[1], secondaryHours, baseline[1]),
+        ...(id === GOOGLE_ANTIGRAVITY_ID ? { weeklyWindow: window("7d", 168, 71) } : {}),
       };
     }
     return { providers, generatedAt: new Date(now) };

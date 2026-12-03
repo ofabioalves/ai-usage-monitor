@@ -71,8 +71,11 @@ function parseWindows(value: unknown) {
     }
   }
   visit(value);
+  const fiveHour = windows.get("5h");
+  const weekly = windows.get("7d");
   return {
-    primaryWindow: windows.get("5h") ?? windows.get("7d") ?? windows.get("Gemini") ?? null,
+    primaryWindow: fiveHour ?? weekly ?? windows.get("Gemini") ?? null,
+    weeklyWindow: fiveHour ? weekly ?? null : null,
     secondaryWindow: windows.get("Pool") ?? null,
   };
 }

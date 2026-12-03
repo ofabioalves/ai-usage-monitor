@@ -4,7 +4,7 @@ import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { createDefaultConfig, type AppConfig, type ProviderRegistry, type UsageSummarySnapshot } from "../domain/index.js";
-import { PLUGIN_UUID } from "../plugin/routes.js";
+import { actionRoute, PLUGIN_UUID } from "../plugin/routes.js";
 import { loadSystemFonts, type RendererFonts } from "./fonts.js";
 import {
   buildOverviewSvg, buildProviderDetailSvg, buildStatusCardSvg,
@@ -31,7 +31,7 @@ export interface KeyImageRendererOptions {
   defaultFontFamily?: string;
 }
 
-type OverviewOptions = Pick<OverviewSvgOptions, "page" | "mode" | "syncActive" | "now">;
+type OverviewOptions = Pick<OverviewSvgOptions, "page" | "mode" | "quota" | "syncActive" | "now">;
 type DetailOptions = Pick<ProviderDetailSvgOptions, "view" | "syncActive" | "now">;
 
 export interface RenderActionOptions extends OverviewOptions {
@@ -60,7 +60,7 @@ export function pngToDataUri(pngBytes: Uint8Array): string {
 }
 
 function detailView(view: string): ProviderView {
-  if (view === "highest" || view === "summary" || view === "primary" || view === "secondary") return view;
+  if (view === "highest" || view === "summary" || view === "primary" || view === "weekly" || view === "secondary") return view;
   throw new Error(`Visão de provedor desconhecida: ${view}`);
 }
 
@@ -121,6 +121,15 @@ export class KeyImageRenderer {
     const { action, view, ...frameOptions } = options;
     const prefix = `${PLUGIN_UUID}.`;
     const suffix = action.startsWith(prefix) ? action.slice(prefix.length) : action;
+    const route = actionRoute(`${prefix}${suffix}`);
+    if (route?.quota === "Pool" && route.providerId) {
+      return this.renderProviderDetail(snapshot, route.providerId, { ...frameOptions, view: "secondary" });
+    }
+    if (route?.quota === "5h" || route?.quota === "7d") {
+      return this.renderOverview(snapshot, {
+        ...frameOptions, mode: frameOptions.mode === "rings" ? "sessionRings" : "sessionBars", quota: route.quota,
+      });
+    }
     if (suffix === "unified") {
       return view === undefined || view === "overview"
         ? this.renderOverview(snapshot, frameOptions)

@@ -72,6 +72,7 @@ function cacheSnapshot(snapshot: ProviderSnapshot): ProviderSnapshot {
     providerId, status, planLabel, collectedAt, source, errorCode, nextRefreshAt,
     primaryWindow: cacheWindow(snapshot.primaryWindow),
     secondaryWindow: cacheWindow(snapshot.secondaryWindow),
+    weeklyWindow: cacheWindow(snapshot.weeklyWindow),
   };
 }
 
@@ -115,6 +116,7 @@ export class SnapshotStore {
       planLabel: previous ? previous.planLabel : null,
       primaryWindow: previous ? previous.primaryWindow : null,
       secondaryWindow: previous ? previous.secondaryWindow : null,
+      weeklyWindow: previous?.weeklyWindow,
       collectedAt: previous?.collectedAt ?? now.toISOString(),
       source: previous?.source ?? "api",
       nextRefreshAt: nextRefreshAt?.toISOString() ?? null,
@@ -156,6 +158,7 @@ export class SnapshotStore {
           planLabel: optionalText(value.planLabel),
           primaryWindow: readWindow(value.primaryWindow),
           secondaryWindow: readWindow(value.secondaryWindow),
+          weeklyWindow: readWindow(value.weeklyWindow),
           errorCode: optionalText(value.errorCode),
           nextRefreshAt: isDateString(nextRefreshAt) || nextRefreshAt === null ? nextRefreshAt : undefined,
         });

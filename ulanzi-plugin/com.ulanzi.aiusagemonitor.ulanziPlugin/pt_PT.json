@@ -6,7 +6,10 @@
     { "UUID": "com.ulanzi.ulanzistudio.aiusagemonitor.unified", "Name": "Visão geral da utilização de IA", "Description": "Apresenta a utilização de todos os fornecedores monitorizados." },
     { "UUID": "com.ulanzi.ulanzistudio.aiusagemonitor.codex", "Name": "OpenAI / Codex", "Description": "Apresenta as quotas de 5 horas e 7 dias do Codex." },
     { "UUID": "com.ulanzi.ulanzistudio.aiusagemonitor.claude", "Name": "Claude Code", "Description": "Apresenta as quotas de 5 horas e 7 dias do Claude Code." },
-    { "UUID": "com.ulanzi.ulanzistudio.aiusagemonitor.antigravity", "Name": "Google Antigravity", "Description": "Apresenta a quota de 5 horas e o pool do Antigravity." }
+    { "UUID": "com.ulanzi.ulanzistudio.aiusagemonitor.antigravity", "Name": "Google Antigravity", "Description": "Apresenta as quotas de 5 horas, semanal e do pool do Antigravity." },
+    { "UUID": "com.ulanzi.ulanzistudio.aiusagemonitor.session", "Name": "Sessão 5h", "Description": "Apresenta as quotas de 5 horas dos fornecedores em barras ou anéis." },
+    { "UUID": "com.ulanzi.ulanzistudio.aiusagemonitor.weekly", "Name": "Semanal 7d", "Description": "Apresenta as quotas semanais dos fornecedores em barras ou anéis." },
+    { "UUID": "com.ulanzi.ulanzistudio.aiusagemonitor.pool", "Name": "Pool", "Description": "Apresenta a quota partilhada de Claude/GPT no Antigravity." }
   ],
   "Localization": {
     "AI Usage Monitor": "Monitor de Utilização de IA", "Ready": "Pronto",

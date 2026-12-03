@@ -1,7 +1,9 @@
 import { createDefaultConfig, OVERVIEW_MODES, type AppConfig } from "../domain/config.js";
 import { ProviderRegistry } from "../domain/providers.js";
+import type { ActionKind } from "./routes.js";
 
 export const PROVIDER_MODES = ["highest", "summary"] as const;
+export const UNIFIED_MODES = OVERVIEW_MODES.filter((mode) => mode !== "highest");
 export type InitialMode = typeof OVERVIEW_MODES[number] | typeof PROVIDER_MODES[number];
 export type GlobalSettings = Pick<AppConfig, "warningThreshold" | "criticalThreshold" | "pollIntervalsSeconds">;
 export const MAX_POLL_SECONDS = 86400;
@@ -15,20 +17,23 @@ function has(object: Record<string, unknown>, key: string): boolean {
   return Object.prototype.hasOwnProperty.call(object, key);
 }
 
-export function modeOptions(unified: boolean): readonly InitialMode[] {
-  return unified ? OVERVIEW_MODES : PROVIDER_MODES;
+export function modeOptions(actionKind: ActionKind | undefined): readonly InitialMode[] {
+  if (actionKind === "unified") return UNIFIED_MODES;
+  if (actionKind === "session" || actionKind === "weekly") return ["bars", "rings"];
+  if (actionKind === "pool") return ["rings"];
+  return PROVIDER_MODES;
 }
 
-export function readInitialMode(value: unknown, unified: boolean): InitialMode {
-  const choices = modeOptions(unified);
+export function readInitialMode(value: unknown, actionKind: ActionKind | undefined): InitialMode {
+  const choices = modeOptions(actionKind);
   const mode = record(value)?.initialMode;
   return choices.find((choice) => choice === mode) ?? choices[0]!;
 }
 
-export function isValidActionSettings(value: unknown, unified: boolean): boolean {
+export function isValidActionSettings(value: unknown, actionKind: ActionKind | undefined): boolean {
   const input = record(value);
   return value == null || !!input && (!has(input, "initialMode") ||
-    modeOptions(unified).some((mode) => mode === input.initialMode));
+    modeOptions(actionKind).some((mode) => mode === input.initialMode));
 }
 
 export function readGlobalSettings(value: unknown, registry = ProviderRegistry.default()):

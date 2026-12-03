@@ -1,11 +1,15 @@
 import { expect, it } from "vitest";
 import { OPENAI_CODEX_ID, CLAUDE_CODE_ID } from "../src/domain/providers.js";
-import { readGlobalSettings, readInitialMode } from "../src/plugin/settings.js";
+import { modeOptions, readGlobalSettings, readInitialMode } from "../src/plugin/settings.js";
 
 it("restaura padrões quando a Action ainda não tem preferências", () => {
-  expect(readInitialMode(undefined, true)).toBe("bars");
-  expect(readInitialMode({ initialMode: "rings" }, false)).toBe("highest");
-  expect(readInitialMode({ initialMode: "summary" }, false)).toBe("summary");
+  expect(readInitialMode(undefined, "unified")).toBe("bars");
+  expect(readInitialMode({ initialMode: "highest" }, "unified")).toBe("bars");
+  expect(modeOptions("unified")).toEqual(["bars", "rings", "sessionBars", "sessionRings"]);
+  expect(readInitialMode({ initialMode: "rings" }, "codex")).toBe("highest");
+  expect(readInitialMode({ initialMode: "summary" }, "claude")).toBe("summary");
+  expect(readInitialMode({ initialMode: "rings" }, "weekly")).toBe("rings");
+  expect(readInitialMode(undefined, "pool")).toBe("rings");
   expect(readGlobalSettings(undefined)).toMatchObject({
     settings: { warningThreshold: 70, criticalThreshold: 90, pollIntervalsSeconds: { [OPENAI_CODEX_ID]: 120 } },
     errors: [],

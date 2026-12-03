@@ -12,14 +12,14 @@ import pt from "../ulanzi-plugin/com.ulanzi.aiusagemonitor.ulanziPlugin/pt_PT.js
 const uuid = (suffix: string) => `${PLUGIN_UUID}.${suffix}`;
 
 describe("Pacote do Ulanzi Studio", () => {
-  it("declara as quatro Actions híbridas, uma entrada de estado e os locales na mesma ordem", () => {
+  it("declara as sete Actions híbridas, uma entrada de estado e os locales na mesma ordem", () => {
     expect(manifest.UUID.split(".")).toHaveLength(4);
     expect(manifest.UUID).toBe(PLUGIN_UUID);
     expect(manifest.Type).toBe("JavaScript");
     expect(manifest.CodePath).toBe("dist/app.js");
     expect(manifest.PrivateAPI).toBe(false);
     expect(manifest.Software.MinVersion).toBe("3.3.0");
-    const ids = ["unified", "codex", "claude", "antigravity"].map(uuid);
+    const ids = ["unified", "codex", "claude", "antigravity", "session", "weekly", "pool"].map(uuid);
     expect(manifest.Actions.map(({ UUID }) => UUID)).toEqual(ids);
     expect(Object.keys(ACTION_ROUTES)).toEqual(ids);
     for (const action of manifest.Actions) {
@@ -92,15 +92,15 @@ function createController(imageCmd?: ImageCommand, registry = ProviderRegistry.d
 
 describe("PluginController", () => {
   it("aplica o modo inicial restaurado e atualiza só a tecla configurada", async () => {
-    const { add, controller, press, renderForAction } = createController();
+    const { controller, press, renderForAction } = createController();
     await controller.handleAdd({ context: "a", uuid: uuid("unified"), settings: { initialMode: "rings" } });
-    await add("b");
+    await controller.handleAdd({ context: "b", uuid: uuid("unified"), settings: { initialMode: "highest" } });
     expect(renderForAction.mock.calls.map(([, options]) => options.mode)).toEqual(["rings", "bars"]);
-    await controller.handleSettings({ context: "a", settings: { initialMode: "highest" } });
+    await controller.handleSettings({ context: "a", settings: { initialMode: "sessionBars" } });
     await controller.handleSettings({ context: "a", settings: { initialMode: "summary" } });
     await press("a", 50);
-    await controller.handleSettings({ context: "a", settings: { initialMode: "highest" } });
-    expect(renderForAction.mock.calls.map(([, options]) => options.mode)).toEqual(["rings", "bars", "highest", "sessionBars"]);
+    await controller.handleSettings({ context: "a", settings: { initialMode: "sessionBars" } });
+    expect(renderForAction.mock.calls.map(([, options]) => options.mode)).toEqual(["rings", "bars", "sessionBars", "sessionRings"]);
     await controller.handleAdd({ context: "c", uuid: uuid("codex"), settings: { initialMode: "summary" } });
     expect(renderForAction.mock.lastCall?.[1].view).toBe("summary");
   });
@@ -129,7 +129,7 @@ describe("PluginController", () => {
     expect(transport.setBaseDataIcon).not.toHaveBeenCalled();
   });
 
-  it("exibe SYNC antes do refresh e solicita o provedor em foco, o dedicado ou todos", async () => {
+  it("exibe SYNC antes do refresh e atualiza todos ou o provedor da Action dedicada", async () => {
     const { add, press, controller, source, renderForAction, transport } = createController();
     await add("u");
     await press("u", 600);
@@ -142,19 +142,20 @@ describe("PluginController", () => {
     expect(renderForAction.mock.calls.slice(-2).map(([, options]) => options.syncActive)).toEqual([true, false]);
     await controller.handleRun({ context: "u" });
     expect(renderForAction).toHaveBeenCalledTimes(3);
-    for (const mode of ["rings", "highest", "sessionBars", "sessionRings"]) {
+    for (const mode of ["rings", "sessionBars", "sessionRings"]) {
       await press("u", 101);
       expect(renderForAction.mock.lastCall?.[1].mode).toBe(mode);
       await press("u", 700);
       expect(source.triggerRefresh).toHaveBeenLastCalledWith(null);
     }
     await press("u", 101);
+    expect(renderForAction.mock.lastCall?.[1].mode).toBe("bars");
     await press("u", 700);
-    expect(source.triggerRefresh).toHaveBeenLastCalledWith(OPENAI_CODEX_ID);
+    expect(source.triggerRefresh).toHaveBeenLastCalledWith(null);
     await add("c", "claude");
     await press("c", 600);
     expect(source.triggerRefresh).toHaveBeenLastCalledWith(CLAUDE_CODE_ID);
-    expect(source.triggerRefresh).toHaveBeenCalledTimes(7);
+    expect(source.triggerRefresh).toHaveBeenCalledTimes(6);
   });
 
   it("ignora keyup isolado e usa run só antes de receber keydown no contexto", async () => {
@@ -168,6 +169,44 @@ describe("PluginController", () => {
     await controller.handleKeyUp({ context: "a" });
     expect(renderForAction.mock.calls.map(([, options]) => options.view)).toEqual(["highest", "summary", "primary"]);
     expect(source.triggerRefresh).not.toHaveBeenCalled();
+  });
+
+  it("percorre a cota semanal do Antigravity quando também há uma cota de 5h", async () => {
+    const { add, press, controller, source, renderForAction } = createController();
+    const snapshot = source.getSnapshot();
+    const antigravity = snapshot.providers[GOOGLE_ANTIGRAVITY_ID]!;
+    antigravity.primaryWindow = { ...antigravity.primaryWindow!, usedPercent: 90 };
+    source.getSnapshot.mockReturnValue(snapshot);
+    await add("a", "antigravity");
+    for (let step = 0; step < 3; step++) await press("a", 50);
+    expect(renderForAction.mock.calls.map(([, options]) => options.view)).toEqual(["highest", "summary", "weekly", "secondary"]);
+
+    antigravity.primaryWindow = antigravity.weeklyWindow;
+    antigravity.weeklyWindow = null;
+    await controller.pollActiveInstances();
+    renderForAction.mockClear();
+    for (let step = 0; step < 3; step++) await press("a", 50);
+    expect(renderForAction.mock.calls.map(([, options]) => options.view)).toEqual(["highest", "summary", "secondary"]);
+  });
+
+  it.each([
+    ["claude", CLAUDE_CODE_ID, "secondary"],
+    ["antigravity", GOOGLE_ANTIGRAVITY_ID, "weekly"],
+  ] as const)("pula a cota mais usada de %s e devolve seu detalhe ao ciclo quando a maior muda", async (action, id, weeklyView) => {
+    const { add, press, source, renderForAction } = createController();
+    const snapshot = source.getSnapshot();
+    const provider = snapshot.providers[id]!;
+    source.getSnapshot.mockReturnValue(snapshot);
+    await add("a", action);
+    for (let step = 0; step < 3; step++) await press("a", 50);
+    const initial = renderForAction.mock.calls.map(([, options]) => options.view);
+    expect(initial).toEqual(["highest", "summary", "primary", action === "claude" ? "highest" : "secondary"]);
+    if (action === "antigravity") await press("a", 50);
+    provider.primaryWindow = { ...provider.primaryWindow!, usedPercent: 100 };
+    renderForAction.mockClear();
+    await press("a", 50);
+    await press("a", 50);
+    expect(renderForAction.mock.calls.map(([, options]) => options.view)).toEqual(["summary", weeklyView]);
   });
 
   it("pula a janela ausente, permite uma janela com 0% e sai dela se deixar de existir", async () => {
@@ -253,18 +292,36 @@ describe("PluginController", () => {
     }
   });
 
-  it("alterna pelas páginas do Overview antes de visitar os provedores do registro", async () => {
+  it("alterna pelas páginas das quatro visualizações da Visão Geral", async () => {
     const registry = ProviderRegistry.default();
     registry.register({ ...registry.require(OPENAI_CODEX_ID), id: "xai_grok", actionSuffix: "grok" });
     const { add, press, renderForAction } = createController("setImage", registry);
     await add("u");
-    for (let step = 0; step < 13; step++) await press("u", 42);
+    for (let step = 0; step < 8; step++) await press("u", 42);
     expect(renderForAction.mock.calls.map(([, { view, page, mode }]) => [view, page, mode])).toEqual([
       ["overview", 0, "bars"], ["overview", 1, "bars"], ["overview", 0, "rings"], ["overview", 1, "rings"],
-      ["overview", 0, "highest"], ["overview", 0, "sessionBars"], ["overview", 1, "sessionBars"],
-      ["overview", 0, "sessionRings"], ["overview", 1, "sessionRings"], [OPENAI_CODEX_ID, 0, undefined], [CLAUDE_CODE_ID, 0, undefined],
-      [GOOGLE_ANTIGRAVITY_ID, 0, undefined], ["xai_grok", 0, undefined], ["overview", 0, "bars"],
+      ["overview", 0, "sessionBars"], ["overview", 1, "sessionBars"],
+      ["overview", 0, "sessionRings"], ["overview", 1, "sessionRings"], ["overview", 0, "bars"],
     ]);
+  });
+
+  it.each(["session", "weekly"])("alterna barras e anéis e atualiza todos na Action %s", async (action) => {
+    const { controller, press, renderForAction, source } = createController();
+    await controller.handleAdd({ context: "w", uuid: uuid(action), settings: { initialMode: "rings" } });
+    await press("w", 40);
+    await press("w", 40);
+    expect(renderForAction.mock.calls.map(([, { mode }]) => mode)).toEqual(["rings", "bars", "rings"]);
+    await press("w", 600);
+    expect(source.triggerRefresh).toHaveBeenCalledWith(null);
+  });
+
+  it("mantém a Action Pool no gráfico e atualiza o Antigravity", async () => {
+    const { add, press, transport, source } = createController("setImage");
+    await add("p", "pool");
+    await press("p", 40);
+    expect(transport.setImage).toHaveBeenCalledTimes(1);
+    await press("p", 600);
+    expect(source.triggerRefresh).toHaveBeenCalledWith(GOOGLE_ANTIGRAVITY_ID);
   });
 });
 

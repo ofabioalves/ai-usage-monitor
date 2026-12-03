@@ -130,13 +130,29 @@ it.each([true, false])("usa o período explícito do Gemini no resumo, com 5h di
   }));
   const collector = new AntigravityCollector({ daemonDir: dir, rpc });
 
-  expect(await collector.collect(now)).toMatchObject({
+  const snapshot = await collector.collect(now);
+  const weeklyWindow = hasFiveHour ? { name: "7d", usedPercent: 86, resetsAt: weeklyReset, windowSeconds: 604800 } : null;
+  expect(snapshot).toMatchObject({
     primaryWindow: hasFiveHour
       ? { name: "5h", usedPercent: 0, resetsAt: fiveHourReset, windowSeconds: 18000 }
       : { name: "7d", usedPercent: 86, resetsAt: weeklyReset, windowSeconds: 604800 },
     secondaryWindow: { name: "Pool", usedPercent: 36, resetsAt: weeklyReset },
+    weeklyWindow,
   });
   expect(rpc.mock.calls.map(([url]) => url.pathname.split("/").pop())).toEqual(["RetrieveUserQuotaSummary"]);
+
+  const cachePath = join(dir, "cache.json");
+  const store = new SnapshotStore({ cachePath });
+  store.recordSuccess(snapshot, now);
+  if (snapshot.weeklyWindow) {
+    const changed = store.recordSuccess({ ...snapshot, weeklyWindow: { ...snapshot.weeklyWindow, usedPercent: 90 } }, now);
+    expect(changed.changed).toBe(true);
+    store.recordSuccess(snapshot, now);
+  }
+  const restored = new SnapshotStore({ cachePath });
+  expect(restored.getProvider(collector.providerId)).toMatchObject({ status: "stale", weeklyWindow });
+  restored.recordFailure({ providerId: collector.providerId, status: "offline", errorCode: "process_offline", now });
+  expect(restored.getProvider(collector.providerId)).toMatchObject({ weeklyWindow });
 });
 
 it("trata daemon ausente, host externo e conexão recusada", async () => {

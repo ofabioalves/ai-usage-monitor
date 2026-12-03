@@ -20,14 +20,17 @@ Se as teclas mostrarem apenas os ícones após uma atualização, feche e reabra
 
 | Tecla | Visualização padrão | Toque curto |
 | --- | --- | --- |
-| Visão geral | Barras | Barras → Anéis → Maior uso → Sessão 5h (colunas) → Sessão 5h (arcos) → detalhes de Codex, Claude Code e Antigravity. |
+| Visão geral | Barras | Barras → Anéis → Sessão 5h (colunas) → Sessão 5h (arcos). |
 | OpenAI / Codex | Maior uso do Codex | Maior uso → Resumo → janela de 5h → janela de 7 dias. |
 | Claude Code | Maior uso do Claude Code | Maior uso → Resumo → janela de 5h → janela de 7 dias. |
-| Google Antigravity | Maior uso do Antigravity | Maior uso → Resumo → janela de 5h → Pool. |
+| Google Antigravity | Maior uso do Antigravity | Maior uso → Resumo → janela de 5h → janela de 7 dias → Pool. |
+| Sessão 5h | Barras de 5h | Alterna barras e anéis das janelas de cinco horas. |
+| Semanal 7d | Barras semanais | Alterna barras e anéis das janelas semanais. |
+| Pool | Anel do Pool | Exibe a cota compartilhada de Claude/GPT no Antigravity. |
 
-As telas gerais de barras e anéis mostram a cota mais consumida de cada provedor. As telas **Sessão 5h** mostram o percentual usado na janela primária de cada provedor, com `—` para leituras indisponíveis.
+A tela geral de barras mostra a cota mais consumida de cada provedor. Em **Anéis**, todos os provedores aparecem juntos, com um anel para a cota mais usada e os outros percentuais abaixo. As Actions **Sessão 5h** e **Semanal 7d** mostram `—` para leituras indisponíveis. Em Claude Code e Antigravity, **Maior uso** já mostra o horário de reset da cota em destaque, então o ciclo pula o detalhe dessa mesma cota.
 
-Segure a tecla por pelo menos **600 ms** para solicitar uma atualização. Na visão geral, a atualização abrange todos os provedores. Nos detalhes e nas teclas individuais, abrange o provedor exibido. O scheduler respeita o cooldown e o backoff de cada provedor.
+Segure a tecla por pelo menos **600 ms** para solicitar uma atualização. Na visão geral e nas teclas **Sessão 5h** e **Semanal 7d**, a atualização abrange todos os provedores. Nos detalhes e nas teclas individuais, abrange o provedor exibido. O scheduler respeita o cooldown e o backoff de cada provedor.
 
 As telas de detalhe mostram a data junto da hora quando o reset cai em outro dia. Janelas ausentes são puladas na navegação, e janelas com `0%` continuam visíveis.
 
