@@ -1,6 +1,6 @@
 import { ProviderRegistry } from "./providers.js";
 
-export const OVERVIEW_MODES = ["bars", "rings", "highest"] as const;
+export const OVERVIEW_MODES = ["bars", "rings", "highest", "sessionBars", "sessionRings"] as const;
 
 export interface AppConfig {
   warningThreshold: number;

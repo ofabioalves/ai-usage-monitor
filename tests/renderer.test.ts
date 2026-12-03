@@ -59,6 +59,21 @@ describe("SVG das teclas", () => {
     expect(svg).toContain(`${"A".repeat(19)}…`);
   });
 
+  it.each(["sessionBars", "sessionRings"] as const)("mostra só a janela primária no modo %s", (mode) => {
+    const secondaryWindow = { ...resetWindow, name: "7d", usedPercent: 95 };
+    const session = (primaryWindow: ProviderSnapshot["primaryWindow"]) =>
+      buildOverviewSvg(withCodex({ primaryWindow, secondaryWindow }), { registry, mode });
+
+    const used = session(resetWindow);
+    expect(used).toContain(">SESSÃO 5H</text>");
+    expect(used).toContain(">75%</text>");
+    expect(used).not.toContain(">95%</text>");
+    expect(session({ ...resetWindow, usedPercent: 0 })).toContain(">0%</text>");
+    expect(session({ ...resetWindow, usedPercent: null })).toContain(">—</text>");
+    expect(session(null)).toContain(">—</text>");
+    expect(session(null)).not.toContain(">95%</text>");
+  });
+
   it.each([
     ["stale", "!", "Sem dados"],
     ["rate_limited", "429", "Limite (429)"],
@@ -213,7 +228,10 @@ describe("PNG e cache LRU", () => {
     const rings = await renderer.renderForAction(summary, { action: "unified", view: "overview", mode: "rings", now });
     const highest = await renderer.renderForAction(summary, { action: "unified", view: "overview", mode: "highest", now });
     const codexHighest = await renderer.renderForAction(summary, { action: "codex", view: "highest", now });
-    expect(new Set([overview.etag, rings.etag, highest.etag, codexHighest.etag]).size).toBe(4);
+    const sessionFrames = await Promise.all((["sessionBars", "sessionRings"] as const).map((mode) =>
+      renderer.renderForAction(summary, { action: "unified", view: "overview", mode, now })));
+    expect(new Set([overview, rings, highest, codexHighest, ...sessionFrames].map(({ etag }) => etag)).size).toBe(6);
+    for (const { width, height } of sessionFrames) expect([width, height]).toEqual([196, 196]);
     const detail = await renderer.renderProviderDetail(summary, OPENAI_CODEX_ID, { now });
     expect(await renderer.renderForAction(summary, { action: "unified", view: OPENAI_CODEX_ID, now }))
       .toMatchObject({ etag: detail.etag, cacheHit: true });

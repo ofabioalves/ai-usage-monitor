@@ -11,6 +11,7 @@
   "Localization": {
     "AI Usage Monitor": "Monitor de Utilização de IA", "Ready": "Pronto",
     "initialMode": "Visualização inicial", "bars": "Barras", "rings": "Anéis", "highest": "Maior uso", "summary": "Resumo",
+    "sessionBars": "Sessão 5h (colunas)", "sessionRings": "Sessão 5h (arcos)",
     "shared": "Compartilhado entre todas as teclas", "warning": "Alerta (%)", "critical": "Crítico (%)",
     "intervals": "Intervalos de coleta (segundos)", "save": "Salvar", "loading": "Carregando preferências…", "saving": "Salvando…",
     "saved": "Preferências salvas.", "disconnected": "Sem conexão com o Ulanzi Studio.",

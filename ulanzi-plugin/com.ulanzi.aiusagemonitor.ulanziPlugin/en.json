@@ -11,6 +11,7 @@
   "Localization": {
     "AI Usage Monitor": "AI Usage Monitor", "Ready": "Ready",
     "initialMode": "Initial view", "bars": "Bars", "rings": "Rings", "highest": "Highest usage", "summary": "Summary",
+    "sessionBars": "5h session (columns)", "sessionRings": "5h session (arcs)",
     "shared": "Shared across all keys", "warning": "Warning (%)", "critical": "Critical (%)",
     "intervals": "Polling intervals (seconds)", "save": "Save", "loading": "Loading settings…", "saving": "Saving…",
     "saved": "Settings saved.", "disconnected": "Disconnected from Ulanzi Studio.",

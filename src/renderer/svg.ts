@@ -138,14 +138,15 @@ function gauge(spec: ProviderSpec, snapshot: ProviderSnapshot | undefined, windo
     + (subtitle ? label(truncate(subtitle, 9), 98, 144, 17, color, 700, "middle") : "");
 }
 
-/** Desenha as cotas mais usadas como barras, anéis ou um indicador único. */
+/** Desenha as cotas mais usadas ou a janela de 5h. */
 export function buildOverviewSvg(summary: UsageSummarySnapshot, options: OverviewSvgOptions): string {
   const {
     registry, mode = "bars", page = 0, theme = DARK_THEME, fontFamily = "sans-serif", config, syncActive = false,
   } = options;
+  const session = mode === "sessionBars" || mode === "sessionRings";
   const readings = registry.listSpecs().map((spec) => {
     const snapshot = providerSnapshot(summary, spec.id);
-    const window = snapshot ? criticalWindow(snapshot) : null;
+    const window = snapshot ? (session ? snapshot.primaryWindow ?? null : criticalWindow(snapshot)) : null;
     return { spec, snapshot, window };
   });
   const sync = syncActive ? pill("SYNC", 140, 6, 44, theme.syncAccent, theme) : "";
@@ -162,13 +163,29 @@ export function buildOverviewSvg(summary: UsageSummarySnapshot, options: Overvie
   const totalPages = Math.max(1, Math.ceil(readings.length / OVERVIEW_PAGE_SIZE));
   const activePage = Number.isNaN(page) ? 0 : Math.max(0, Math.min(totalPages - 1, Math.trunc(page)));
   const first = activePage * OVERVIEW_PAGE_SIZE;
-  const rows = readings.slice(first, first + OVERVIEW_PAGE_SIZE).map(({ spec, snapshot, window }, index) => {
+  const pageReadings = readings.slice(first, first + OVERVIEW_PAGE_SIZE);
+  const rows = pageReadings.map(({ spec, snapshot, window }, index) => {
     const status = snapshot?.status ?? "offline";
     const badge = statusBadge(status);
     const dimmed = status !== "ok";
     const valueColor = dimmed ? theme.staleText : theme.text;
     const value = window?.usedPercent;
     const code = truncate(spec.shortCode, 4);
+    if (session) {
+      const x = 98 + (index - (pageReadings.length - 1) / 2) * 62;
+      const color = progressColor(value, spec.accentColor, theme, config);
+      const percentage = value == null ? "—" : formatPercent(value);
+      const caption = label(code, x, 169, 15, theme.text, 700, "middle")
+        + (badge ? pill(badge, x - 18, 174, 36, statusColor(status, spec.accentColor, theme), theme) : "");
+      if (mode === "sessionRings") {
+        return ring(x, 105, 24, 6, value, color, theme, dimmed)
+          + label(percentage, x, 111, 16, valueColor, 700, "middle") + caption;
+      }
+      const height = 78 * (value ?? 0) / 100;
+      return label(percentage, x, 66, 20, valueColor, 700, "middle")
+        + `<g opacity="${dimmed ? 0.56 : 1}">${rect(x - 12, 75, 24, 78, 5, theme.unknown)}`
+        + (height > 0 ? rect(x - 12, 153 - height, 24, height, 5, color) : "") + "</g>" + caption;
+    }
     if (mode === "rings") {
       const y = 53 + index * 48;
       const color = progressColor(value, spec.accentColor, theme, config);
@@ -184,7 +201,8 @@ export function buildOverviewSvg(summary: UsageSummarySnapshot, options: Overvie
       + progress(value, 16, y + 8, 164, spec.accentColor, theme, config, dimmed, 10);
   }).join("");
   const pagination = totalPages > 1 ? pill(`${activePage + 1}/${totalPages}`, 12, 6, 35, theme.unknown, theme) : "";
-  return svg((rows || empty) + pagination + sync, theme, fontFamily);
+  const title = session ? label("SESSÃO 5H", 98, 39, 14, theme.text, 700, "middle") : "";
+  return svg((rows || empty) + title + pagination + sync, theme, fontFamily);
 }
 
 function detailUnavailable(snapshot: ProviderSnapshot | undefined): string {

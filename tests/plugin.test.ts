@@ -38,6 +38,7 @@ describe("Pacote do Ulanzi Studio", () => {
       expect(locale.Actions.map(({ UUID }) => UUID)).toEqual(ids);
       expect(locale.Name && locale.Description && locale.Detail).toBeTruthy();
       expect(locale.Localization.Ready).toBeTruthy();
+      expect(locale.Localization.sessionBars && locale.Localization.sessionRings).toBeTruthy();
       expect(locale.Actions.every(({ Name, Description }) => Name.trim() && Description.trim())).toBe(true);
     }
   });
@@ -99,9 +100,15 @@ describe("PluginController", () => {
     await controller.handleSettings({ context: "a", settings: { initialMode: "summary" } });
     await press("a", 50);
     await controller.handleSettings({ context: "a", settings: { initialMode: "highest" } });
-    expect(renderForAction.mock.calls.map(([, options]) => options.mode)).toEqual(["rings", "bars", "highest", undefined]);
+    expect(renderForAction.mock.calls.map(([, options]) => options.mode)).toEqual(["rings", "bars", "highest", "sessionBars"]);
     await controller.handleAdd({ context: "c", uuid: uuid("codex"), settings: { initialMode: "summary" } });
     expect(renderForAction.mock.lastCall?.[1].view).toBe("summary");
+  });
+
+  it.each(["sessionBars", "sessionRings"])("restaura %s como visualização inicial da tecla unificada", async (mode) => {
+    const { controller, renderForAction } = createController();
+    await controller.handleAdd({ context: "u", uuid: uuid("unified"), settings: { initialMode: mode } });
+    expect(renderForAction.mock.lastCall?.[1]).toMatchObject({ view: "overview", mode, page: 0 });
   });
 
   it("envia o frame inicial e alterna a visão de duas instâncias de forma independente", async () => {
@@ -135,7 +142,7 @@ describe("PluginController", () => {
     expect(renderForAction.mock.calls.slice(-2).map(([, options]) => options.syncActive)).toEqual([true, false]);
     await controller.handleRun({ context: "u" });
     expect(renderForAction).toHaveBeenCalledTimes(3);
-    for (const mode of ["rings", "highest"]) {
+    for (const mode of ["rings", "highest", "sessionBars", "sessionRings"]) {
       await press("u", 101);
       expect(renderForAction.mock.lastCall?.[1].mode).toBe(mode);
       await press("u", 700);
@@ -147,7 +154,7 @@ describe("PluginController", () => {
     await add("c", "claude");
     await press("c", 600);
     expect(source.triggerRefresh).toHaveBeenLastCalledWith(CLAUDE_CODE_ID);
-    expect(source.triggerRefresh).toHaveBeenCalledTimes(5);
+    expect(source.triggerRefresh).toHaveBeenCalledTimes(7);
   });
 
   it("ignora keyup isolado e usa run só antes de receber keydown no contexto", async () => {
@@ -236,10 +243,11 @@ describe("PluginController", () => {
     registry.register({ ...registry.require(OPENAI_CODEX_ID), id: "xai_grok", actionSuffix: "grok" });
     const { add, press, renderForAction } = createController("setImage", registry);
     await add("u");
-    for (let step = 0; step < 9; step++) await press("u", 42);
+    for (let step = 0; step < 13; step++) await press("u", 42);
     expect(renderForAction.mock.calls.map(([, { view, page, mode }]) => [view, page, mode])).toEqual([
       ["overview", 0, "bars"], ["overview", 1, "bars"], ["overview", 0, "rings"], ["overview", 1, "rings"],
-      ["overview", 0, "highest"], [OPENAI_CODEX_ID, 0, undefined], [CLAUDE_CODE_ID, 0, undefined],
+      ["overview", 0, "highest"], ["overview", 0, "sessionBars"], ["overview", 1, "sessionBars"],
+      ["overview", 0, "sessionRings"], ["overview", 1, "sessionRings"], [OPENAI_CODEX_ID, 0, undefined], [CLAUDE_CODE_ID, 0, undefined],
       [GOOGLE_ANTIGRAVITY_ID, 0, undefined], ["xai_grok", 0, undefined], ["overview", 0, "bars"],
     ]);
   });
